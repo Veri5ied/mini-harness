@@ -72,7 +72,7 @@ Every engine is **at-least-once for step execution**. The industry answer is a s
 - Outbox and unique constraint: insert the dedupe ID into a table with a unique constraint in the same transaction as the side effect — [Hookdeck WhatsApp guide](https://hookdeck.com/webhooks/whatsapp/guide-duplicates-ordering-retries-timeouts)
 
 ### Inferences
-- For Velio, key each action on the business intent, for example `task:{taskId}:book:{venueId}:{slot}`, not on the run or attempt. Keys then survive a re-plan by the model as well as engine retries. Engine step IDs alone don't protect against the LLM deciding to "try booking again" on a new step.
+- For this harness, key each action on the business intent, for example `task:{taskId}:book:{venueId}:{slot}`, not on the run or attempt. Keys then survive a re-plan by the model as well as engine retries. Engine step IDs alone don't protect against the LLM deciding to "try booking again" on a new step.
 - Stripe v1 drops keys after 24 hours, and multi-day agent tasks outlive that. Keep your own action ledger (intent key → state: `pending`, `sent`, `confirmed`, `unknown`) and query the provider (for example, list by metadata) before retrying after 24 hours.
 - WhatsApp sends to venues have no provider idempotency key in the sources I fetched. Record "about to send" in an outbox row, send, then record the returned message ID. On a crash with the row in `pending` and no ID, mark it `unknown` and ask, or check, rather than blindly re-sending.
 - Treat "unknown outcome" as a state the agent can see and the user can be told about ("I may have sent this; checking"), not as a retry.
@@ -102,7 +102,7 @@ Every engine has durable sleep and wait-for-event, and suspends without compute 
 - **LangGraph:** `interrupt()` with `Command(resume=…)` keyed by `thread_id`. Resume is an explicit call, and there is no built-in timer — [LangGraph checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers)
 
 ### Inferences
-- The Velio pattern "message the venue, wait up to N hours for a reply, remind at T, give up at D" maps to `waitForEvent` or a hook, with a timeout as the give-up time and a loop that sleeps until the reminder time. The correlation key should be stable and business-level (for example `task:{id}:venue:{venueId}`), because an inbound WhatsApp reply has to be routed to the right waiting run. Inngest `match`, Vercel hook tokens, Restate keys and Temporal workflow IDs all support this.
+- The assistant's pattern "message the venue, wait up to N hours for a reply, remind at T, give up at D" maps to `waitForEvent` or a hook, with a timeout as the give-up time and a loop that sleeps until the reminder time. The correlation key should be stable and business-level (for example `task:{id}:venue:{venueId}`), because an inbound WhatsApp reply has to be routed to the right waiting run. Inngest `match`, Vercel hook tokens, Restate keys and Temporal workflow IDs all support this.
 - A race exists in all engines: a reply can arrive before the wait is registered. The Inngest page I fetched doesn't say how it handles this. Token or ID-addressed designs (Vercel hooks, Temporal signals to a workflow ID, Restate virtual-object state) buffer naturally. Store inbound messages first and have the run read its inbox, rather than relying only on ephemeral event matching.
 - On Temporal, idle cost is mainly active storage plus timers. On Cloudflare it is close to zero if the objects can hibernate.
 
@@ -124,7 +124,7 @@ There are three idioms. **Keyed single-writer actors** (Restate Virtual Objects,
 - Cloudflare Agents: each agent is a Durable Object with "a durable identity, local SQL storage… scheduled work, and recoverable execution", scaling to "tens of millions of instances" — [CF Agents](https://developers.cloudflare.com/agents/)
 
 ### Inferences
-- For Velio, the per-task "inbox plus single runner" design maps cleanly to Restate Virtual Objects or Cloudflare DOs. In Postgres, it is a lease row per task (`SELECT … FOR UPDATE SKIP LOCKED` or an advisory lock) plus an inbox table that the runner drains at each loop boundary. That gives "merge at the next model turn" without cancelling a half-done tool call.
+- For this harness, the per-task "inbox plus single runner" design maps cleanly to Restate Virtual Objects or Cloudflare DOs. In Postgres, it is a lease row per task (`SELECT … FOR UPDATE SKIP LOCKED` or an advisory lock) plus an inbox table that the runner drains at each loop boundary. That gives "merge at the next model turn" without cancelling a half-done tool call.
 - Inngest `cancel` is dangerous mid-booking: the current step finishes, then the run is cancelled, and the outcome is left for nobody to handle.
 
 ### Gaps
@@ -163,7 +163,7 @@ For a small TS team whose agent mostly **waits** (hours or days) and takes a han
 - LangGraph's own docs recommend an outbox row outside the checkpointer to tell "never accepted" from "accepted but lost" — [LangGraph checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers)
 - Restate positions itself as giving resilience "without requiring teams to build custom queues, checkpoints, or replay logic", independent of any agent SDK — [Restate blog](https://restate.dev/blog/durable-ai-loops-fault-tolerance-across-frameworks-and-without-handcuffs/)
 
-### Inferences (comparison for the Velio-style assistant)
+### Inferences (comparison for this harness)
 
 | Option | Fit | Main cost or risk |
 |---|---|---|

@@ -261,7 +261,7 @@ Use fewer, consolidated, namespaced tools with new-hire-quality descriptions, co
 - The OpenAI Agents SDK checks final output against `output_type` and has an `invalid_final_output` handler. — [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/running_agents/)
 
 ### Inferences
-- For a Velio-like assistant, consolidated domain tools beat thin API wrappers. Examples: `booking_find_and_hold`, `whatsapp_send`, `payment_request_approval`, `calendar_check`. Use prefixes per domain and concise outputs with stable short IDs.
+- For a personal assistant that acts in the world, consolidated domain tools beat thin API wrappers. Examples: `booking_find_and_hold`, `whatsapp_send`, `payment_request_approval`, `calendar_check`. Use prefixes per domain and concise outputs with stable short IDs.
 - Return structured error results such as `{ok:false, code, message, how_to_fix}` and let transient errors retry in code before the model sees them.
 - Under roughly 20–30 tools, tool search is probably unnecessary. Beyond that, or with MCP catalogues, defer schemas. This threshold is my inference; Anthropic gives no number.
 
