@@ -21,7 +21,10 @@ model can't skip.
   reply can recall it.
 - **"I can't" is a tool.** `cannot_do(reason, found)` ends the task as not done and sends Kid's
   reason and findings as one plain reply. The tool can only say "I couldn't", so no status line is
-  needed to keep a false "done" out. Kid's free text after a failed check is never sent: a model
+  needed to keep a false "done" out. It must also say the next step, such as "Which one? I can
+  message them on WhatsApp to book for you." With one, the task stays open for the answer, so the
+  person picks and Kid carries on with everything it found; it ends only if nothing more can be
+  offered. Kid's free text after a failed check is never sent: a model
   that only claims success would be believed, so there the harness speaks for itself.
 - **Checks must fit.** Triage is told a table is not a hotel room: a check that doesn't fit the
   request is what made the hotel task fail in words about a table.

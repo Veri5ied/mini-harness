@@ -370,7 +370,7 @@
     fill("tasks", s.tasks.map(function (t) {
       var checks = t.checks.map(function (c) { return (t.facts[c] != null ? "✓ " : "○ ") + c; }).join("  ");
       var facts = Object.keys(t.facts).map(function (k) { return k + " = " + JSON.stringify(t.facts[k]); }).join(", ");
-      return el("div", { class: "box" }, [el("div", { class: "top" }, [el("span", { text: t.title }), el("span", { class: "state s-" + t.state, text: t.state })]),
+      return el("div", { class: "box" }, [el("div", { class: "top" }, [el("span", { text: t.title }), el("span", { class: "state s-" + t.state, text: TASK_WORDS[t.state] || t.state })]),
         el("dl", { class: "kv" }, [["done when", checks || "the work ends"], ["waiting for", t.wait ? (WAIT[t.wait.kind] || t.wait.kind) : ""], ["knows", facts], ["may contact", t.targets.join(", ")]].filter(function (p) { return p[1]; }).map(function (p) { return el("div", {}, [el("dt", { text: p[0] }), el("dd", { text: p[1] })]); }))]);
     }), "No tasks yet.");
   }
@@ -379,6 +379,7 @@
       return el("div", { class: "box" }, [el("div", { class: "top" }, [el("code", { text: a.tool }), el("span", { class: "state s-" + a.state, text: a.state })]), el("div", { class: "faint mono", style: "margin-top:4px", text: args(a.args) })]);
     }), "Nothing has changed the world.");
   }
+  var TASK_WORDS = { failed: "couldn't do", cancelled: "cancelled", waiting: "waiting", active: "working", done: "done" };
   var TIMER = { reconcile: "check the last step", give_up: "give up waiting", "continue": "next turn" };
   function drawTimers(s) {
     fill("timers", s.timers.map(function (t) {

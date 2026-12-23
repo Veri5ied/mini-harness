@@ -183,6 +183,12 @@ const askPerson: Tool<z.infer<typeof askInput>> = {
 const cannotInput = z.strictObject({
   reason: z.string().min(1).max(300).describe("Why it can't be done, in a short clause, e.g. \"I have no way to book hotels\"."),
   found: z.string().max(4000).describe("What you found that the person can still use, such as options or contacts. Empty if nothing."),
+  next_step: z
+    .string()
+    .max(500)
+    .describe(
+      "What happens next, as a question when you can do it with your tools, e.g. \"Which one? I can message them on WhatsApp to book for you.\" Empty only when there is truly nothing more to offer.",
+    ),
 });
 
 /**
@@ -194,12 +200,17 @@ const cannotInput = z.strictObject({
 const cannotDo: Tool<z.infer<typeof cannotInput>> = {
   name: "cannot_do",
   description:
-    "Use when the request can't be done with your tools (for example nothing here can book that kind of thing), or the world said no. Say why and what you found, then stop. Never claim something is done that a tool did not do.",
+    "Use when the request can't be done the way it was asked (for example nothing here can book that kind of thing), or the world said no. Say why, what you found, and the next step: what you can still do with your tools, or what they can do. Then stop. Never claim something is done that a tool did not do.",
   input: cannotInput,
   kind: "read",
   approval: "never",
   external: false,
   async run(input) {
+    const said = [input.reason.trim().replace(/[.\s]+$/, "") + ".", input.found.trim(), input.next_step.trim()].filter(Boolean).join(" ");
+    // With a next step the task stays open: the answer comes back to it, with all it found.
+    if (input.next_step.trim()) {
+      return { content: "Told the person. Stop here; their answer comes in the next turn.", wait: { kind: "person", for: "your answer", question: said, giveUpAfterMs: PERSON_GIVE_UP_MS } };
+    }
     return { content: "Noted. Stop here; the person will be told.", cannot: { reason: input.reason, found: input.found } };
   },
 };

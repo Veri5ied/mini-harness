@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelResponse } from "../src/model/model";
-import { call, say } from "../src/model/scripted";
+import { call, json, say } from "../src/model/scripted";
 import { newTask, setup } from "./helpers";
 
 /** What a weaker or differently-behaved model does, and what the harness does about it (decision 0017). */
@@ -80,11 +80,32 @@ describe("saying it can't be done (decision 0018)", () => {
       .triage(newTask("Book a hotel in Port Harcourt", ["booking_confirmation"]))
       .agent(
         call({ name: "web_search", input: { query: "hotels Port Harcourt" } }),
-        call({ name: "cannot_do", input: { reason: "I have no way to book hotels.", found: "Coral Reef Hotel, GRA: +234 816 282 3170" } }),
+        call({ name: "cannot_do", input: { reason: "I have no way to book hotels.", found: "Coral Reef Hotel, GRA: +234 816 282 3170", next_step: "" } }),
       );
     t.send("Book a hotel for me in Port Harcourt");
     await t.harness.settle();
     expect(t.onlyTask().state).toBe("failed");
     expect(t.said()).toEqual(["I have no way to book hotels. Coral Reef Hotel, GRA: +234 816 282 3170"]);
+  });
+
+  it("keeps the task open when Kid offers a next step, so the answer continues it with what was found", async () => {
+    const t = setup();
+    const offer = { reason: "I can't book hotels directly", found: "Novotel and Coral Reef have WhatsApp numbers.", next_step: "Which one? I can message them on WhatsApp to book for you." };
+    t.model
+      .triage(newTask("Book a hotel in Port Harcourt", []))
+      .agent(call({ name: "cannot_do", input: offer }), (request) => {
+        expect(JSON.stringify(request.messages)).toContain("Novotel and Coral Reef");
+        return say("I'll message Novotel.");
+      });
+    t.send("Book a hotel for me in Port Harcourt");
+    await t.harness.settle();
+    expect(t.onlyTask()).toMatchObject({ state: "waiting", wait: { kind: "person" } });
+    expect(t.said()).toEqual(["I can't book hotels directly. Novotel and Coral Reef have WhatsApp numbers. Which one? I can message them on WhatsApp to book for you."]);
+
+    const taskId = t.onlyTask().id;
+    t.model.triage(json({ decision: "existing_task", task_id: taskId, title: "", checks: [], reply: "" }));
+    t.send("Novotel");
+    await t.harness.settle();
+    expect(t.said().at(-1)).toBe("I'll message Novotel.");
   });
 });
