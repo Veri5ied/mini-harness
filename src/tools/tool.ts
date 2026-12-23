@@ -1,0 +1,139 @@
+import { z } from "zod";
+import type { Target, Task, ToolSpec, Wait } from "../core/types";
+import type { Clock } from "../core/util";
+import type { MemoryStore } from "../store/stores";
+
+/**
+ * The outside services a domain pack needs, by name. Each pack declares its own service type and
+ * reads it with `serviceOf`; the core never knows what is inside (decision 0013).
+ */
+export type Services = Record<string, unknown>;
+
+export interface ToolContext {
+  task: Task;
+  clock: Clock;
+  services: Services;
+  memory: MemoryStore;
+  /** The action's intent key, passed on to the outside service as its idempotency key. */
+  idempotencyKey: string;
+}
+
+export interface ToolOutcome {
+  /** What the model reads. */
+  content: string;
+  isError?: boolean;
+  /** Facts for the task. Only tools and the harness write facts (decision 0007). */
+  facts?: Record<string, unknown>;
+  /** People or things Kid may act on from now on (decision 0010). */
+  targets?: Target[];
+  /** Kept on the action, for example a message's thread ID. */
+  result?: Record<string, unknown>;
+  /** The task must wait for an outside reply after this. */
+  wait?: { for: string; subscription: NonNullable<Wait["subscription"]>; giveUpAfterMs: number };
+}
+
+export interface FactSpec {
+  name: string;
+  /** What the fact means, for triage to choose success checks. */
+  meaning: string;
+}
+
+/**
+ * - `read` tools run freely.
+ * - `write` tools go through the ledger (decision 0004) and ask first when `approval` is "always".
+ */
+export interface Tool<I = any> {
+  name: string;
+  description: string;
+  input: z.ZodType<I>;
+  kind: "read" | "write";
+  approval: "never" | "always";
+  /** Changes something other people see. A task gets no second try after one is sent (decision 0007). */
+  external: boolean;
+  /** Facts this tool can put on a task. */
+  produces?: FactSpec[];
+  /** The exact action, as the person sees it before approving. */
+  describe?(input: I, task: Task): string;
+  /** Refuses inputs the code does not allow, whatever the model asked (decision 0010). */
+  guard?(input: I, task: Task): string | undefined;
+  run(input: I, ctx: ToolContext): Promise<ToolOutcome>;
+  /** Asks the outside service whether a call with this key happened. Required for `write` tools. */
+  check?(ctx: ToolContext): Promise<ToolOutcome | undefined>;
+}
+
+/** A domain: its tools and nothing else. The core loads any number of them. */
+export interface DomainPack {
+  name: string;
+  tools: Tool[];
+}
+
+/** Facts the harness itself writes, whatever the domain. */
+export const CORE_FACTS: FactSpec[] = [
+  { name: "external_reply", meaning: "someone Kid messaged on the person's behalf has replied" },
+];
+
+export function serviceOf<T>(ctx: ToolContext, name: string): T {
+  const service = ctx.services[name];
+  if (service === undefined) throw new Error(`no "${name}" service is configured`);
+  return service as T;
+}
+
+export const targetsOf = (task: Task): Target[] => (task.facts.targets as Target[] | undefined) ?? [];
+
+export const targetIn = (task: Task, id: string, kind?: string): Target | undefined =>
+  targetsOf(task).find((t) => t.id === id && (kind === undefined || t.kind === kind));
+
+export const unknownTarget = (id: string) =>
+  `${id} is not something a search returned for this task. Search first, and use an id from its results.`;
+
+/**
+ * Strict tools take a subset of JSON Schema: numeric and length limits are refused. They stay in
+ * the Zod schema, which checks every input before a tool runs.
+ */
+const UNSUPPORTED = new Set(["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "minItems", "maxItems"]);
+
+export function strictSubset(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(strictSubset);
+  if (node === null || typeof node !== "object") return node;
+  return Object.fromEntries(Object.entries(node).filter(([k]) => !UNSUPPORTED.has(k)).map(([k, v]) => [k, strictSubset(v)]));
+}
+
+export function specOf(tool: Tool): ToolSpec {
+  const schema = strictSubset(z.toJSONSchema(tool.input)) as Record<string, unknown>;
+  delete schema.$schema;
+  return {
+    name: tool.name,
+    description: tool.description,
+    input_schema: schema as ToolSpec["input_schema"],
+    strict: true,
+    // Streamed calls send tool inputs as they're written. The Zod check catches a cut-off input.
+    eager_input_streaming: true,
+  };
+}
+
+export class ToolRegistry {
+  private byName = new Map<string, Tool>();
+
+  constructor(packs: DomainPack[]) {
+    for (const tool of packs.flatMap((pack) => pack.tools)) {
+      if (this.byName.has(tool.name)) throw new Error(`two packs define ${tool.name}`);
+      if (tool.kind === "write" && !tool.check) throw new Error(`${tool.name} changes something and needs check()`);
+      this.byName.set(tool.name, tool);
+    }
+  }
+
+  get(name: string): Tool | undefined {
+    return this.byName.get(name);
+  }
+
+  /** Sorted, so the list is the same bytes on every call and stays in the prompt cache (decision 0008). */
+  specs(): ToolSpec[] {
+    return [...this.byName.values()].sort((a, b) => a.name.localeCompare(b.name)).map(specOf);
+  }
+
+  /** Every fact a task can be checked for: the core's and each tool's. */
+  facts(): FactSpec[] {
+    const all = [...CORE_FACTS, ...[...this.byName.values()].flatMap((t) => t.produces ?? [])];
+    return [...new Map(all.map((f) => [f.name, f])).values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+}

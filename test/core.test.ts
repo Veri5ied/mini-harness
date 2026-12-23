@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import { MAX_LOOP_STEPS_PER_TURN } from "../src/core/limits";
+import { call, json, say } from "../src/model/scripted";
+import type { LoopStep, StepName } from "../src/turn/runner";
+import { runTurn } from "../src/turn/runner";
+import { OWNER, newTask, setup } from "./helpers";
+
+describe("triage", () => {
+  it("answers a plain message without opening a task", async () => {
+    const t = setup();
+    t.model.triage(json({ decision: "reply", task_id: "", title: "", checks: [], reply: "Hi Ada!" }));
+    t.send("hello");
+    await t.harness.settle();
+    expect(t.said()).toEqual(["Hi Ada!"]);
+    expect(t.harness.stores.db.all("SELECT * FROM tasks")).toHaveLength(0);
+  });
+
+  it("takes a repeated message once", async () => {
+    const t = setup();
+    t.model.triage(json({ decision: "reply", task_id: "", title: "", checks: [], reply: "Hi" }));
+    t.harness.receiveMessage({ ownerId: OWNER, messageId: "same", text: "hello" });
+    expect(t.harness.receiveMessage({ ownerId: OWNER, messageId: "same", text: "hello" })).toMatchObject({ added: false });
+    await t.harness.settle();
+    expect(t.said()).toEqual(["Hi"]);
+  });
+
+  it("sends a follow-up to the open task it is about", async () => {
+    const t = setup();
+    t.model
+      .triage(newTask("Dinner", ["booking_confirmation"]))
+      .agent(call({ name: "dining_search_venues", input: { area: "Lekki", cuisine: "" } }), call({ name: "dining_reserve", input: { venue_id: "ven_yellow", date: "2026-12-24", time: "19:00", party_size: 2 } }));
+    t.send("Book dinner in Lekki");
+    await t.harness.settle();
+    const task = t.onlyTask();
+    t.model.triage(json({ decision: "existing_task", task_id: task.id, title: "", checks: [], reply: "" })).agent(say("Noted, it's for two."));
+    t.send("It's for two people");
+    await t.harness.settle();
+    expect(t.harness.stores.db.all("SELECT * FROM tasks")).toHaveLength(1);
+    expect(JSON.stringify(t.model.requests.at(-1)?.messages)).toContain("It's for two people");
+  });
+});
+
+describe("success is checked in code", () => {
+  it("sends a finished plan that missed its checks back once, then fails", async () => {
+    const t = setup();
+    t.model.triage(newTask("Dinner", ["booking_confirmation"])).agent(say("All booked!"), say("Booked, honestly."));
+    t.send("Book dinner");
+    await t.harness.settle();
+    expect(JSON.stringify(t.model.requests.at(-1)?.messages)).toContain("The task is not done yet: still no booking_confirmation");
+    expect(t.onlyTask()).toMatchObject({ state: "failed", sendBacks: 1 });
+    expect(t.said()).toEqual([`I couldn't finish "Dinner": still no booking_confirmation.`]);
+  });
+
+  it("closes a task with no checks when the work finishes", async () => {
+    const t = setup();
+    t.model.triage(newTask("Find a spot in Lekki", [])).agent(call({ name: "dining_search_venues", input: { area: "Lekki", cuisine: "" } }), say("Yellow Chilli in Lekki."));
+    t.send("Where can I eat in Lekki?");
+    await t.harness.settle();
+    expect(t.onlyTask().state).toBe("done");
+    expect(t.said()).toEqual(["Yellow Chilli in Lekki."]);
+  });
+});
+
+describe("the calendar, as another domain on the same core", () => {
+  it("adds an approved event and is done on its fact", async () => {
+    const t = setup();
+    t.model
+      .triage(newTask("Gym on Friday", ["calendar_event"]))
+      .agent(
+        call({ name: "calendar_list_events", input: { from: "2026-12-25T00:00", to: "2026-12-26T00:00" } }),
+        call({ name: "calendar_create_event", input: { title: "Gym", start: "2026-12-25T07:00", end: "2026-12-25T08:00" } }),
+        say("Gym is on your calendar for Friday at 7."),
+      );
+    t.send("Put gym on my calendar Friday 7am");
+    await t.harness.settle();
+    t.approve();
+    await t.harness.settle();
+    expect(t.onlyTask()).toMatchObject({ state: "done", facts: { calendar_event: "evt_1" } });
+    expect(t.services.calendar.events.size).toBe(1);
+  });
+});
+
+describe("memory", () => {
+  it("keeps the newest value, keeps history, and shows it in the next turn note", async () => {
+    const t = setup();
+    t.model
+      .triage(newTask("Remember food", []))
+      .agent(
+        call({ name: "memory_remember", input: { key: "favourite_cuisine", value: "Italian" } }),
+        call({ name: "memory_remember", input: { key: "favourite_cuisine", value: "Nigerian" } }),
+        say("Noted."),
+      )
+      .triage(newTask("Dinner", []))
+      .agent(say("Here are Nigerian spots."));
+    t.send("I love Italian food");
+    await t.harness.settle();
+    t.send("Find me dinner");
+    await t.harness.settle();
+    expect(t.harness.stores.memory.history(OWNER, "favourite_cuisine").map((h) => [h.value, h.validTo === null])).toEqual([
+      ["Italian", false],
+      ["Nigerian", true],
+    ]);
+    expect(JSON.stringify(t.model.requests.at(-1)?.messages)).toContain("favourite_cuisine=Nigerian");
+  });
+
+  it("refuses to store anything that looks like a card number", async () => {
+    const t = setup();
+    t.model.triage(newTask("Card", [])).agent(call({ name: "memory_remember", input: { key: "card", value: "4111 1111 1111 1111" } }), say("I won't store that."));
+    t.send("remember my card 4111 1111 1111 1111");
+    await t.harness.settle();
+    expect(t.harness.stores.memory.current(OWNER, 50)).toEqual([]);
+  });
+});
+
+describe("crashes", () => {
+  it("reruns a task whose turn crashed, and fails it after three crashes in a row", async () => {
+    const t = setup();
+    const boom = () => {
+      throw new Error("model down");
+    };
+    t.model.triage(newTask("Dinner", [])).agent(boom, say("Here you go."));
+    t.send("Find dinner");
+    await t.harness.settle();
+    expect(t.onlyTask().state).toBe("done");
+
+    const u = setup();
+    u.model.triage(newTask("Dinner", [])).agent(boom, boom, boom);
+    u.send("Find dinner");
+    await u.harness.settle();
+    expect(u.onlyTask().state).toBe("failed");
+    expect(u.said()).toEqual([`Something went wrong on my side with "Dinner", so I've stopped it.`]);
+  });
+});
+
+describe("the turn runner", () => {
+  const step = (name: StepName, to: StepName | "end", mayGoTo: StepName[]): LoopStep => ({
+    name,
+    mayGoTo,
+    run: async () => (to === "end" ? { kind: "end" } : { kind: "next", to }),
+  });
+
+  it("refuses a move a step did not list", async () => {
+    const t = setup();
+    const steps = { triage: step("triage", "exit", ["context"]), context: step("context", "end", []), agent_loop: step("agent_loop", "end", []), exit: step("exit", "end", []) };
+    const state = { turnId: "turn_x", ownerId: OWNER, news: [], budget: { modelCalls: 0, startedAt: 0 } };
+    await expect(runTurn(state, "triage", steps, (t.harness as any).deps)).rejects.toThrow("triage may not go to exit");
+  });
+
+  it(`stops after ${MAX_LOOP_STEPS_PER_TURN} loop steps`, async () => {
+    const t = setup();
+    const steps = {
+      triage: step("triage", "context", ["context"]),
+      context: step("context", "agent_loop", ["agent_loop"]),
+      agent_loop: step("agent_loop", "exit", ["exit"]),
+      exit: step("exit", "agent_loop", ["agent_loop"]),
+    };
+    const state = { turnId: "turn_y", ownerId: OWNER, news: [], budget: { modelCalls: 0, startedAt: 0 } };
+    await expect(runTurn(state, "triage", steps, (t.harness as any).deps)).rejects.toThrow(`more than ${MAX_LOOP_STEPS_PER_TURN} loop steps`);
+  });
+});
+
+describe("the model's view", () => {
+  it("keeps the system prompt and tools byte-identical, and only appends to the conversation", async () => {
+    const t = setup();
+    t.model
+      .triage(newTask("Dinner", ["booking_confirmation"]))
+      .agent(call({ name: "dining_search_venues", input: { area: "Victoria Island", cuisine: "" } }), call({ name: "dining_reserve", input: { venue_id: "ven_alara", date: "2026-12-24", time: "19:00", party_size: 2 } }), say("Booked."));
+    t.send("Book dinner");
+    await t.harness.settle();
+    t.approve();
+    await t.harness.settle();
+    const agent = t.model.requests.filter((r) => r.purpose === "agent");
+    expect(new Set(agent.map((r) => r.system + JSON.stringify(r.tools))).size).toBe(1);
+    for (let i = 1; i < agent.length; i++) {
+      const before = JSON.stringify(agent[i - 1]!.messages);
+      expect(JSON.stringify(agent[i]!.messages.slice(0, agent[i - 1]!.messages.length))).toBe(before);
+    }
+  });
+});
+
+describe("tool specs", () => {
+  it("leave out the schema keywords strict tools refuse", async () => {
+    const t = setup();
+    const text = JSON.stringify(t.harness.tools.specs());
+    for (const k of ["minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"]) expect(text).not.toContain(`"${k}"`);
+  });
+});

@@ -1,0 +1,16 @@
+/** One pass is four loop steps; one more try adds two (agent loop and exit). */
+export const MAX_SEND_BACKS_PER_TASK = 1;
+export const MAX_LOOP_STEPS_PER_TURN = 4 + 2 * MAX_SEND_BACKS_PER_TASK;
+
+/** One budget per turn, shared by every pass through the agent loop. */
+export const MAX_MODEL_CALLS_PER_TURN = 12;
+export const MAX_TURN_MS = 5 * 60_000;
+
+export const APPROVAL_TTL_MS = 24 * 60 * 60_000;
+export const EXTERNAL_REPLY_GIVE_UP_MS = 24 * 60 * 60_000;
+export const RECONCILE_AFTER_MS = 60_000;
+export const CONTINUE_AFTER_MS = 30_000;
+
+export const LEASE_MS = 10 * 60_000;
+export const MAX_MEMORY_FACTS_IN_CONTEXT = 50;
+export const MAX_TOOL_RESULT_CHARS = 20_000;

@@ -1,0 +1,200 @@
+import { LEASE_MS } from "./core/limits";
+import type { Clock } from "./core/util";
+import { newId } from "./core/util";
+import type { ModelPort } from "./model/model";
+import { Db } from "./store/db";
+import { type OutboxMessage, type Stores, storesOf } from "./store/stores";
+import { type DomainPack, type Services, ToolRegistry } from "./tools/tool";
+import { Tracer } from "./trace/tracer";
+import { agentLoop } from "./turn/agentLoop";
+import { context } from "./turn/context";
+import { exit } from "./turn/exit";
+import { type Deps, type LoopStep, type StepName, type TurnState, runTurn } from "./turn/runner";
+import { triageStep } from "./turn/triage";
+import { WORDS } from "./turn/words";
+
+/** Where messages to the person go: WhatsApp, push, or a log in development. */
+export interface Sender {
+  send(message: OutboxMessage): Promise<void>;
+}
+
+export interface HarnessOptions {
+  dbPath: string;
+  model: ModelPort;
+  packs: DomainPack[];
+  services: Services;
+  clock: Clock;
+  sender?: Sender;
+  log?: (event: Record<string, unknown>) => void;
+}
+
+/** Turns that crash this many times in a row fail the task instead of retrying forever. */
+const MAX_CRASHES_IN_A_ROW = 3;
+
+export class Harness {
+  readonly stores: Stores;
+  readonly tracer: Tracer;
+  readonly tools: ToolRegistry;
+  private deps: Deps;
+  private steps: Record<StepName, LoopStep>;
+  private ticking = false;
+
+  constructor(private options: HarnessOptions) {
+    const db = new Db(options.dbPath);
+    this.stores = storesOf(db, options.clock);
+    this.tracer = new Tracer(db, options.clock);
+    this.tools = new ToolRegistry(options.packs);
+    this.deps = { stores: this.stores, model: options.model, tools: this.tools, services: options.services, tracer: this.tracer, clock: options.clock };
+    this.steps = { triage: triageStep(this.tools), context, agent_loop: agentLoop, exit };
+  }
+
+  // ---------- inputs: each goes into the inbox once, then a tick runs it (decision 0006) ----------
+
+  receiveMessage(input: { ownerId: string; messageId: string; text: string }) {
+    return this.stores.inbox.add({
+      ownerId: input.ownerId,
+      taskId: null,
+      kind: "user_message",
+      body: { text: input.text },
+      dedupeKey: `msg:${input.ownerId}:${input.messageId}`,
+    });
+  }
+
+  /** A reply from outside, routed to the task whose action opened that thread. */
+  receiveExternalReply(input: { source: string; threadId: string; messageId: string; from?: string; text: string }) {
+    const action = this.stores.ledger.byThread(input.threadId);
+    const task = action && this.stores.tasks.get(action.taskId);
+    if (!task || (task.state !== "waiting" && task.state !== "active")) return { added: false, reason: "no open task is waiting on this thread" };
+    const added = this.stores.inbox.add({
+      ownerId: task.ownerId,
+      taskId: task.id,
+      kind: "external_reply",
+      body: { source: input.source, threadId: input.threadId, from: input.from ?? String(action.result?.to ?? "them"), text: input.text },
+      dedupeKey: `ext:${input.source}:${input.messageId}`,
+    });
+    return { ...added, taskId: task.id };
+  }
+
+  decideApproval(input: { ownerId: string; approvalId: string; decision: "approved" | "declined" }) {
+    const approval = this.stores.ledger.approval(input.approvalId);
+    if (!approval || approval.ownerId !== input.ownerId) return { added: false, reason: "no such approval" };
+    if (approval.decision) return { added: false, reason: "already answered" };
+    const action = this.stores.ledger.get(approval.actionId)!;
+    return this.stores.inbox.add({
+      ownerId: input.ownerId,
+      taskId: action.taskId,
+      kind: "approval_decision",
+      body: { approvalId: input.approvalId, decision: input.decision },
+      dedupeKey: `apr:${input.approvalId}`,
+    });
+  }
+
+  // ---------- the clock ----------
+
+  /** Fires due timers, runs every turn that has work, then delivers messages. Safe to call often. */
+  async tick(): Promise<{ turns: number }> {
+    if (this.ticking) return { turns: 0 };
+    this.ticking = true;
+    try {
+      this.fireTimers();
+      let turns = 0;
+      for (const key of this.workKeys()) if (await this.runKey(key)) turns++;
+      await this.deliver();
+      return { turns };
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  /** Ticks until nothing is left to do. For tests and scripts. */
+  async settle(maxTicks = 20): Promise<void> {
+    for (let i = 0; i < maxTicks; i++) if ((await this.tick()).turns === 0) return;
+    throw new Error(`still busy after ${maxTicks} ticks`);
+  }
+
+  private fireTimers(): void {
+    for (const timer of this.stores.timers.due()) {
+      this.stores.db.tx(() => {
+        this.stores.inbox.add({ ownerId: timer.ownerId, taskId: timer.taskId, kind: "timer", body: { kind: timer.kind }, dedupeKey: `timer:${timer.key}` });
+        this.stores.timers.markFired(timer.key);
+      });
+    }
+  }
+
+  /** Inbox work, plus tasks left active by a turn that crashed (decision 0003). */
+  private workKeys(): string[] {
+    const keys = new Set(this.stores.inbox.pendingKeys());
+    for (const task of this.stores.tasks.active()) if (!this.stores.leases.held(`task:${task.id}`)) keys.add(`task:${task.id}`);
+    return [...keys];
+  }
+
+  private async runKey(key: string): Promise<boolean> {
+    const turnId = newId("turn");
+    if (!this.stores.leases.acquire(key, turnId, LEASE_MS)) return false;
+    const [scope, id] = key.split(":") as ["owner" | "task", string];
+    const task = scope === "task" ? this.stores.tasks.get(id) : undefined;
+    const ownerId = scope === "owner" ? id : task?.ownerId;
+    if (!ownerId) {
+      this.stores.leases.release(key, turnId);
+      return false;
+    }
+    const state: TurnState = {
+      turnId,
+      ownerId,
+      ...(task ? { taskId: task.id } : {}),
+      news: [],
+      budget: { modelCalls: 0, startedAt: this.options.clock.now().getTime() },
+    };
+    try {
+      const { outcome, ran } = await this.tracer.span(turnId, "invoke_agent kid", { "gen_ai.operation.name": "invoke_agent", "harness.turn.key": key }, async (span) => {
+        const out = await runTurn(state, task ? "context" : "triage", this.steps, this.deps);
+        span.set({ "harness.outcome": out.outcome.kind, "harness.task.id": state.taskId ?? null, "harness.loop_steps": out.ran.join(",") });
+        return out;
+      });
+      if (state.taskId) this.stores.conversation.append(state.taskId, { kind: "event", event: { type: "turn_ended", turn: turnId, outcome: outcome.kind } });
+      this.options.log?.({ turnId, key, outcome: outcome.kind, ran, taskId: state.taskId });
+      return true;
+    } catch (error) {
+      this.options.log?.({ turnId, key, error: (error as Error).message });
+      if (state.taskId) this.recordCrash(state.taskId, turnId, error as Error);
+      return true;
+    } finally {
+      this.stores.leases.release(key, turnId);
+      if (state.taskId && key !== `task:${state.taskId}`) this.stores.leases.release(`task:${state.taskId}`, turnId);
+    }
+  }
+
+  private recordCrash(taskId: string, turnId: string, error: Error): void {
+    const { conversation, tasks, outbox } = this.stores;
+    conversation.append(taskId, { kind: "event", event: { type: "turn_crashed", turn: turnId, error: error.message } });
+    const recent = conversation.events(taskId).filter((e) => e.type === "turn_crashed" || e.type === "turn_ended").slice(-MAX_CRASHES_IN_A_ROW);
+    const task = tasks.get(taskId);
+    if (task && recent.length === MAX_CRASHES_IN_A_ROW && recent.every((e) => e.type === "turn_crashed")) {
+      this.stores.db.tx(() => {
+        tasks.update(task, { state: "failed", wait: null });
+        outbox.enqueue({ key: `failed:${taskId}`, ownerId: task.ownerId, taskId, text: WORDS.crashed(task.title) });
+      });
+    }
+  }
+
+  private async deliver(): Promise<void> {
+    if (!this.options.sender) return;
+    // A failed send holds back only that owner's later messages, so theirs stay in order and
+    // everyone else's still go out. The next tick tries again.
+    const blocked = new Set<string>();
+    for (const message of this.stores.outbox.unsent()) {
+      if (blocked.has(message.ownerId)) continue;
+      try {
+        await this.options.sender.send(message);
+        this.stores.outbox.markSent(message.key);
+      } catch (error) {
+        blocked.add(message.ownerId);
+        this.options.log?.({ deliver: message.key, error: (error as Error).message });
+      }
+    }
+  }
+
+  close(): void {
+    this.stores.db.close();
+  }
+}

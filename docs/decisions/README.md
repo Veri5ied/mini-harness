@@ -1,0 +1,21 @@
+# Decision records
+
+Each record starts with the question we asked ourselves, then the options, what the leading
+platforms do (from `docs/research`), what we chose and what it costs us. A decision changes
+only through a new record that replaces it.
+
+| # | Question | Decision |
+|---|---|---|
+| [0001](0001-one-agent.md) | One agent or several? | One agent owns every action |
+| [0002](0002-turn-runner.md) | How is a turn structured? | Four loop steps run by one turn runner |
+| [0003](0003-durability.md) | How do we survive a crash? | Save after every effect, rerun the turn |
+| [0004](0004-idempotency.md) | How do we never do an action twice? | Intent keys and an action ledger |
+| [0005](0005-approvals.md) | How do approvals work? | Bound to exact arguments, expire, used once |
+| [0006](0006-waits-and-wakes.md) | How does a task wait for days? | Saved waits, timers, and an inbox |
+| [0007](0007-success-in-code.md) | Who decides a task is done? | Code checks facts that tools gathered |
+| [0008](0008-context.md) | What goes into the model's context? | Stable prefix, append-only conversation |
+| [0009](0009-memory.md) | What does Kid remember between tasks? | Dated facts, never the ledger |
+| [0010](0010-untrusted-input.md) | How do we resist prompt injection? | Untrusted text is data; code picks recipients |
+| [0011](0011-stack.md) | Which stack? | Fastify, SQLite, Zod, the Anthropic SDK |
+| [0012](0012-evals-and-tracing.md) | How do we know it works? | Scripted tests on every change, pass^k evals before release |
+| [0013](0013-domain-packs.md) | How does one harness serve every domain? | The core knows no domain; each domain is a pack of tools |
