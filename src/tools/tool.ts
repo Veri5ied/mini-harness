@@ -60,6 +60,12 @@ export interface Tool<I = any> {
   approval: "never" | "always";
   /** Changes something other people see. A task gets no second try after one is sent (decision 0007). */
   external: boolean;
+  /**
+   * A task does this at most once, like one booking for one request (decision 0018). The harness
+   * refuses a second in the same turn, and one after the first is done or under way, whatever the
+   * model asks. A new one in a later turn replaces any the person hasn't answered.
+   */
+  onePerTask?: boolean;
   /** Facts this tool can put on a task. */
   produces?: FactSpec[];
   /** The exact action, as the person sees it before approving. */

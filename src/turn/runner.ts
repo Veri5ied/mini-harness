@@ -39,6 +39,8 @@ export interface TurnState {
   budget: { modelCalls: number; startedAt: number };
   /** How often each tool and input was called this turn, to stop a model that loops. */
   calls?: Map<string, number>;
+  /** The action each one-per-task tool prepared this turn, so a second can be refused. */
+  prepared?: Map<string, string>;
 }
 
 export interface LoopStep {

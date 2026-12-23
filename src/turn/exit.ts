@@ -115,7 +115,9 @@ export const exit: LoopStep = {
           state.stop = undefined;
           return { kind: "next", to: "agent_loop" };
         }
-        return fail(task, `still no ${missing.join(", ")}`, deps);
+        // The person reads this, so say what never happened in words, not the fact's name.
+        const meaning = (name: string) => deps.tools.facts().find((f) => f.name === name)?.meaning ?? name;
+        return fail(task, `it never got to where ${missing.map(meaning).join(", and ")}`, deps);
       }
     }
   },

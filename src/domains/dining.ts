@@ -54,6 +54,7 @@ const reserve: Tool<z.infer<typeof reserveInput>> = {
   kind: "write",
   approval: "always",
   external: true,
+  onePerTask: true,
   produces: [{ name: "booking_confirmation", meaning: "a table is booked and the venue gave a confirmation" }],
   describe: (input, task) =>
     `book a table for ${input.party_size} at ${targetIn(task, input.venue_id)?.label ?? input.venue_id} on ${input.date} at ${input.time}`,

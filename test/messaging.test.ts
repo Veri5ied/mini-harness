@@ -59,6 +59,6 @@ describe("messaging someone and waiting for their reply", () => {
     await t.harness.settle();
     expect(t.model.left("agent")).toBe(0);
     expect(t.onlyTask().state).toBe("failed");
-    expect(t.said().at(-1)).toBe(`I couldn't finish "Book through Tolu": still no booking_confirmation.`);
+    expect(t.said().at(-1)).toBe(`I couldn't finish "Book through Tolu": it never got to where a table is booked and the venue gave a confirmation.`);
   });
 });

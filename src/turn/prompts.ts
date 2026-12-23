@@ -28,9 +28,11 @@ export function triageSystem(facts: FactSpec[]): string {
 For a new task, give a short title in the person's words and the facts that must exist for it to count as done. Choose only from:
 ${facts.map((f) => `- "${f.name}": ${f.meaning}`).join("\n")}
 Choose none when the task is only to find or tell something; it is then done when the work finishes.
-Anything that must be saved or changed is a new_task, even when it sounds like a remark: "remember I'm vegetarian" needs a tool to be remembered. Never reply that you will remember something.
+When the person tells you something lasting about themselves (an allergy, a diet, a preference, a name, an address), put each in "remember" with a short snake_case key and its value, whatever the decision. The harness saves those; nothing else is remembered. Never say you will remember something you did not put in "remember".
 
-For a reply, write the reply text.`;
+Anything else that must be saved or changed in the world is a new_task.
+
+For a reply, write the reply text. Use what you remember about the person, given with each message.`;
 }
 
 export function triageSchemaFor(facts: FactSpec[]) {
@@ -41,6 +43,9 @@ export function triageSchemaFor(facts: FactSpec[]) {
     title: z.string().describe("For new_task: a short title. Otherwise an empty string."),
     checks: z.array(names.length ? z.enum(names) : z.string()).describe("For new_task: the facts that make it done."),
     reply: z.string().describe("For reply: the text to send. Otherwise an empty string."),
+    remember: z
+      .array(z.strictObject({ key: z.string(), value: z.string() }))
+      .describe("Lasting facts the person just told you about themselves, to save. Empty when none."),
   });
 }
 

@@ -48,7 +48,7 @@ describe("success is checked in code", () => {
     await t.harness.settle();
     expect(JSON.stringify(t.model.requests.at(-1)?.messages)).toContain("The task is not done yet: still no booking_confirmation");
     expect(t.onlyTask()).toMatchObject({ state: "failed", sendBacks: 1 });
-    expect(t.said()).toEqual([`I couldn't finish "Dinner": still no booking_confirmation.`]);
+    expect(t.said()).toEqual([`I couldn't finish "Dinner": it never got to where a table is booked and the venue gave a confirmation.`]);
   });
 
   it("closes a task with no checks when the work finishes", async () => {

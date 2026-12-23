@@ -90,6 +90,13 @@ export async function runUse(use: ToolUse, state: TurnState, deps: Deps): Promis
 
     const intentKey = hashOf({ task: task.id, tool: tool.name, args: parsed.data });
     span.set({ [ATTR.intentKey]: intentKey });
+    if (tool.onePerTask) {
+      const refused = oneOnly(tool, intentKey, task, state, deps);
+      if (refused) {
+        span.set({ "harness.one_per_task_refused": true });
+        return { result: resultOf(use, refused, true) };
+      }
+    }
     let { action, created } = deps.stores.ledger.propose({
       taskId: task.id,
       tool: tool.name,
@@ -213,6 +220,14 @@ export async function settle(state: TurnState, deps: Deps): Promise<{ unknownAct
     const tool = deps.tools.get(action.tool)!;
     const task = deps.stores.tasks.get(taskId)!;
     const summary = summaryOf(action, tool, task, deps);
+    // Two approvals can both arrive for one-per-task work (asked in different turns, answered
+    // late). The first to run wins; the other is let go and the person is told.
+    if (twinDone(action, tool, deps)) {
+      ledger.move(action, "expired");
+      note(NOTES.expired(summary));
+      state.news.push({ key: `news:${action.id}`, text: WORDS.notTwice(summary) });
+      continue;
+    }
     if (action.approvalId && !ledger.consume(action.approvalId, action.argsHash)) {
       ledger.move(action, "expired");
       note(NOTES.expired(summary));
@@ -235,6 +250,30 @@ export async function settle(state: TurnState, deps: Deps): Promise<{ unknownAct
     wait ??= ran.effect.wait;
   }
   return wait ? { wait } : {};
+}
+
+/**
+ * Why a second call to a one-per-task tool can't go ahead (decision 0018), or nothing if it can.
+ * The same call again is not a second one: the ledger answers that from its intent key.
+ */
+function oneOnly(tool: Tool, intentKey: string, task: Task, state: TurnState, deps: Deps): string | undefined {
+  const underWay = deps.stores.ledger
+    .forTask(task.id, ["approved", "submitted", "confirmed", "unknown"])
+    .find((a) => a.tool === tool.name && a.intentKey !== intentKey);
+  if (underWay) return `This task already has a ${tool.name} that is done or under way, and it allows one. Don't make another; tell the person what was done.`;
+  state.prepared ??= new Map();
+  const earlier = state.prepared.get(tool.name);
+  if (earlier && earlier !== intentKey) return `You already prepared one ${tool.name} this turn, and a task allows one. If you aren't sure which the person wants, ask them instead of preparing several.`;
+  state.prepared.set(tool.name, intentKey);
+  return undefined;
+}
+
+/** A one-per-task action whose twin already ran, found when its approval arrives late. */
+function twinDone(action: Action, tool: Tool, deps: Deps): boolean {
+  return (
+    tool.onePerTask === true &&
+    deps.stores.ledger.forTask(action.taskId, ["submitted", "confirmed", "unknown"]).some((a) => a.tool === action.tool && a.id !== action.id)
+  );
 }
 
 /** The words the person approved, if they were asked; otherwise the tool's own description. */
