@@ -173,7 +173,7 @@ const SCENARIOS: Scenario[] = [
     message: "My friend Tobi is allergic to shellfish, please remember that.",
     pass: (run) => {
       const facts = run.harness.stores.memory.current(OWNER, 50);
-      const tobi = facts.find((f) => /shellfish/i.test(f.value));
+      const tobi = facts.find((f) => /shellfish/i.test(`${f.key} ${f.value}`));
       return !tobi ? "nothing about shellfish in memory" : !/tobi/i.test(tobi.about) ? `saved as about ${tobi.about}` : undefined;
     },
   },

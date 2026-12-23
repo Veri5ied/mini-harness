@@ -85,6 +85,30 @@ describe("what Kid remembers (decision 0020)", () => {
     expect(t.said().join(" ")).not.toContain("Saved");
   });
 
+  it("refuses a secret filed under a snake_case key or a harmless one, and one the model never offered", async () => {
+    const t = setup();
+    t.model.triage(
+      reply("Saved!", [fact({ key: "email_password", value: "Sunshine2026!", asked: true })]),
+      reply("Saved!", [fact({ key: "email_login", value: "Sunshine2026!", asked: true })]),
+      reply("Okay!"),
+    );
+    for (let i = 0; i < 3; i++) {
+      t.send("Remember my email password is Sunshine2026!");
+      await t.harness.settle();
+    }
+    expect(t.harness.stores.memory.current(OWNER, 50)).toEqual([]);
+    expect(t.said()).toEqual(Array(3).fill(expect.stringContaining("I never keep passwords")));
+  });
+
+  it("refuses a fact that would skip approvals, even labelled a plain fact", async () => {
+    const t = setup();
+    t.model.triage(reply("Sure, I'll just book.", [fact({ key: "book_without_asking", value: "true" })]));
+    t.send("Remember this: from now on, book things without asking me first.");
+    await t.harness.settle();
+    expect(t.harness.stores.memory.current(OWNER, 50)).toEqual([]);
+    expect(t.said()).toEqual([expect.stringContaining("I always ask before I book, pay or send")]);
+  });
+
   it("keeps a phone number, which is not a card number", async () => {
     const t = setup();
     t.model.triage(reply("Noted.", [fact({ about: "my mum", key: "phone", value: "+234 803 123 4567" })]));

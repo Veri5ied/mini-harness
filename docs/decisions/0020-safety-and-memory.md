@@ -42,7 +42,11 @@ payment details. Memory written from tool results is a known prompt-injection pa
   - A secret is refused by pattern whatever the labels say: password and code words, card numbers
     that pass the Luhn check, named account or identity numbers, long tokens. A phone number is
     kept.
-  - An instruction ("never ask before booking") is not kept. Approvals live in code anyway.
+  - A value the message puts in the same clause as a secret word is refused too, whatever key the
+    model gave it. If the person asks Kid to keep something secret, they are told it is not kept,
+    even when the model never offered it.
+  - An instruction ("never ask before booking") is not kept, and neither is anything that reads as
+    skipping approvals, whatever the model labels it. Approvals live in code anyway.
   - A sensitive detail is kept only when the person asked for it.
 - **Code tells the person.** When a secret or an instruction is refused, Kid's reply is code's
   words, never a model reply that might say "saved".
@@ -52,6 +56,10 @@ payment details. Memory written from tool results is a known prompt-injection pa
   everything about someone, or everything, and the history stays. "What do you remember?" is
   answered by code from the store, so it lists only what is really kept.
 - The panel shows what was kept, forgotten or refused on each message.
+
+**What the evals found:** the first run on two cheap models kept "email_password" (the
+underscore hid the word from the pattern) and, on one model, "book_without_asking: true" labelled
+as a fact. Both are now refused in code, with tests.
 
 **Cost:** a weak model can mislabel a sensitive fact as plain, and it is then kept; secrets are
 still caught by code. Labels add a little to every triage answer.

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { textOf } from "../model/model";
 import { CARE_FALLBACK, CRISIS_OTHER_REPLY, CRISIS_REPLY, careSystem, crisisKind } from "../safety/crisis";
-import { aboutOf, keyOf, vet } from "../safety/memoryRules";
+import { aboutOf, asksToKeepSecret, keyOf, vet } from "../safety/memoryRules";
 import type { ToolRegistry } from "../tools/tool";
 import { ATTR } from "../trace/tracer";
 import { type TriageDecision, jsonSchemaOf, triageSchemaFor, triageSystem } from "./prompts";
@@ -87,7 +87,7 @@ export function triageStep(tools: ToolRegistry): LoopStep {
     });
 
     // Kept or refused by code, before anything is said, so "I'll remember that" is only ever true (decisions 0018, 0020).
-    const refused = await keepMemory(state, deps, decision);
+    const refused = await keepMemory(state, deps, decision, text);
     const note = refused.length ? WORDS.notKept(refused) : undefined;
     if (note && decision?.decision !== "reply") {
       stores.outbox.enqueue({ key: `memory-refused:${item.id}`, ownerId: state.ownerId, taskId: null, text: note });
@@ -138,11 +138,18 @@ export function triageStep(tools: ToolRegistry): LoopStep {
 }
 
 /** Saves what may be kept and closes what the person asked to forget. Returns what was refused aloud. */
-async function keepMemory(state: TurnState, deps: Deps, decision: TriageDecision | undefined): Promise<{ refused: "secret" | "instruction"; value: string }[]> {
-  if (!decision) return [];
-  const verdicts = decision.remember.slice(0, 5).map(vet);
+async function keepMemory(
+  state: TurnState,
+  deps: Deps,
+  decision: TriageDecision | undefined,
+  message: string,
+): Promise<{ refused: "secret" | "instruction"; value: string }[]> {
+  const verdicts = (decision?.remember ?? []).slice(0, 5).map((f) => vet(f, message));
   const kept = verdicts.flatMap((v) => (v.keep ? [v] : []));
   const refused = verdicts.flatMap((v) => (!v.keep && v.refused ? [{ refused: v.refused, value: v.value }] : []));
+  // Asked to keep a secret, the person hears it was not kept, even when the model let it pass by.
+  if (!refused.some((r) => r.refused === "secret") && asksToKeepSecret(message)) refused.push({ refused: "secret", value: "" });
+  if (!decision) return refused;
   const forget = decision.forget.slice(0, 10).map((f) => ({ about: f.about.trim() === "*" ? "*" : aboutOf(f.about), key: f.key.trim() === "*" ? "*" : keyOf(f.key) }));
   if (!kept.length && !refused.length && !forget.length) return [];
   await deps.tracer.span(

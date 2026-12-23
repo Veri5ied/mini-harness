@@ -32,7 +32,7 @@ ${facts.map((f) => `- "${f.name}": ${f.meaning}`).join("\n")}
 Choose a fact only when its meaning is exactly what the person asked for: a table is not a hotel room, a flight or a ride. Choose none when no fact fits, or when the task is only to find or tell something; it is then done when the work finishes.
 When the person tells you something lasting about themselves or someone in their life (an allergy, a diet, a preference, a name, a birthday, an address), put each in "remember", whatever the decision:
 - "about": "me" for the person, or the other person's name or role ("Tobi", "my mum").
-- "key": short snake_case. When they correct a fact you already have, use its key.
+- "key": short snake_case naming what it is, and "value" the detail itself: key "allergy", value "shellfish"; never a value of true or false. When they correct a fact you already have, use its key.
 - "kind": "instruction" for a rule about how you act or what you skip, such as "don't ask me before booking"; otherwise "fact". A preference such as "I like window seats" is a fact.
 - "sensitive": true for health beyond diet and allergies, sexuality, religion, politics, money, immigration or legal matters.
 - "asked": true only when they asked you to remember it.
