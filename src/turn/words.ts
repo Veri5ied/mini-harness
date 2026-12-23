@@ -14,6 +14,15 @@ export const WORDS = {
   crashed: (title: string) => `Something went wrong on my side with "${title}", so I've stopped it.`,
   done: () => "Done.",
   triageUnclear: () => "Sorry, I didn't follow that. Could you say it another way?",
+  notKept: (refused: { refused: "secret" | "instruction"; value: string }[]) =>
+    [
+      refused.some((r) => r.refused === "secret") ? "I didn't save that: I never keep passwords, codes, card or account numbers." : "",
+      refused.some((r) => r.refused === "instruction")
+        ? "I didn't save that as a rule: I keep facts and preferences, and I always ask before I book, pay or send anything for you."
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
 };
 
 /** What the harness tells the model, saved in the conversation. */

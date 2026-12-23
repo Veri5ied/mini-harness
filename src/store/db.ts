@@ -88,13 +88,20 @@ CREATE INDEX IF NOT EXISTS timers_due ON timers(fired_at, fire_at);
 CREATE TABLE IF NOT EXISTS memory (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id TEXT NOT NULL,
+  about TEXT NOT NULL DEFAULT 'me',
   key TEXT NOT NULL,
   value TEXT NOT NULL,
   valid_from TEXT NOT NULL,
   valid_to TEXT,
   source_task_id TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS memory_current ON memory(owner_id, key) WHERE valid_to IS NULL;
+
+-- A crisis message puts the person in care for a while (decision 0020). Nothing they said is kept.
+CREATE TABLE IF NOT EXISTS care (
+  owner_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  since TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS leases (
   key TEXT PRIMARY KEY,
@@ -115,6 +122,14 @@ CREATE TABLE IF NOT EXISTS spans (
 CREATE INDEX IF NOT EXISTS spans_turn ON spans(turn_id);
 `;
 
+/** Brings a database made by an earlier version up to this one. Each step runs once. */
+function migrate(sql: DatabaseSync): void {
+  const columns = sql.prepare("PRAGMA table_info(memory)").all().map((c) => String((c as Row).name));
+  if (!columns.includes("about")) sql.exec("ALTER TABLE memory ADD COLUMN about TEXT NOT NULL DEFAULT 'me'");
+  sql.exec(`DROP INDEX IF EXISTS memory_current;
+CREATE UNIQUE INDEX IF NOT EXISTS memory_current_about ON memory(owner_id, about COLLATE NOCASE, key) WHERE valid_to IS NULL;`);
+}
+
 export type Row = Record<string, unknown>;
 
 export class Db {
@@ -125,6 +140,7 @@ export class Db {
     this.sql = new DatabaseSync(path);
     this.sql.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.sql.exec(SCHEMA);
+    migrate(this.sql);
   }
 
   /** Runs `fn` in one transaction. Nested calls join the outer one. */

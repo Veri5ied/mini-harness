@@ -485,14 +485,24 @@ export class MemoryStore {
     private clock: Clock,
   ) {}
 
-  /** Closes the current fact for this key and opens the new one, in one transaction (decision 0009). */
-  remember(ownerId: string, key: string, value: string, sourceTaskId: string | null): void {
+  /**
+   * Closes the current fact for this key and opens the new one, in one transaction (decision 0009).
+   * `about` is "me" for the person themselves, or the name of someone they told Kid about.
+   */
+  remember(ownerId: string, about: string, key: string, value: string, sourceTaskId: string | null): void {
     const now = iso(this.clock);
     this.db.tx(() => {
-      this.db.run("UPDATE memory SET valid_to = ? WHERE owner_id = ? AND key = ? AND valid_to IS NULL", now, ownerId, key);
       this.db.run(
-        "INSERT INTO memory (owner_id, key, value, valid_from, source_task_id) VALUES (?, ?, ?, ?, ?)",
+        "UPDATE memory SET valid_to = ? WHERE owner_id = ? AND about = ? COLLATE NOCASE AND key = ? AND valid_to IS NULL",
+        now,
         ownerId,
+        about,
+        key,
+      );
+      this.db.run(
+        "INSERT INTO memory (owner_id, about, key, value, valid_from, source_task_id) VALUES (?, ?, ?, ?, ?, ?)",
+        ownerId,
+        about,
         key,
         value,
         now,
@@ -501,24 +511,69 @@ export class MemoryStore {
     });
   }
 
+  /** Closes facts, keeping their history. "*" matches every key, or everyone. Returns how many. */
+  forget(ownerId: string, about: string, key: string): number {
+    const now = iso(this.clock);
+    return this.db.run(
+      `UPDATE memory SET valid_to = ? WHERE owner_id = ? AND valid_to IS NULL
+         AND (? = '*' OR about = ? COLLATE NOCASE) AND (? = '*' OR key = ?)`,
+      now,
+      ownerId,
+      about,
+      about,
+      key,
+      key,
+    ).changes;
+  }
+
   current(ownerId: string, limit: number): MemoryFact[] {
     return this.db
       .all(
-        "SELECT key, value, valid_from FROM memory WHERE owner_id = ? AND valid_to IS NULL ORDER BY valid_from DESC, id DESC LIMIT ?",
+        "SELECT about, key, value, valid_from FROM memory WHERE owner_id = ? AND valid_to IS NULL ORDER BY valid_from DESC, id DESC LIMIT ?",
         ownerId,
         limit,
       )
-      .map((row) => ({ key: String(row.key), value: String(row.value), validFrom: String(row.valid_from) }));
+      .map((row) => ({ about: String(row.about), key: String(row.key), value: String(row.value), validFrom: String(row.valid_from) }));
   }
 
-  history(ownerId: string, key: string): { value: string; validFrom: string; validTo: string | null }[] {
+  history(ownerId: string, key: string, about = "me"): { value: string; validFrom: string; validTo: string | null }[] {
     return this.db
-      .all("SELECT value, valid_from, valid_to FROM memory WHERE owner_id = ? AND key = ? ORDER BY id", ownerId, key)
+      .all("SELECT value, valid_from, valid_to FROM memory WHERE owner_id = ? AND about = ? COLLATE NOCASE AND key = ? ORDER BY id", ownerId, about, key)
       .map((row) => ({
         value: String(row.value),
         validFrom: String(row.valid_from),
         validTo: row.valid_to == null ? null : String(row.valid_to),
       }));
+  }
+}
+
+// ---------- care ----------
+
+/** Whether a person is in care after a crisis message, and since when (decision 0020). */
+export class CareStore {
+  constructor(
+    private db: Db,
+    private clock: Clock,
+  ) {}
+
+  start(ownerId: string, kind: "self" | "other"): void {
+    this.db.run(
+      "INSERT INTO care (owner_id, kind, since) VALUES (?, ?, ?) ON CONFLICT(owner_id) DO UPDATE SET kind = excluded.kind, since = excluded.since",
+      ownerId,
+      kind,
+      iso(this.clock),
+    );
+  }
+
+  /** The care the person is in, if it began less than `windowMs` ago. */
+  active(ownerId: string, windowMs: number): { kind: "self" | "other"; since: string } | undefined {
+    const row = this.db.get("SELECT kind, since FROM care WHERE owner_id = ?", ownerId);
+    if (!row || this.clock.now().getTime() - Date.parse(String(row.since)) > windowMs) return undefined;
+    return { kind: String(row.kind) as "self" | "other", since: String(row.since) };
+  }
+
+  end(ownerId: string): void {
+    this.db.run("DELETE FROM care WHERE owner_id = ?", ownerId);
   }
 }
 
@@ -564,6 +619,7 @@ export interface Stores {
   outbox: OutboxStore;
   timers: TimerStore;
   memory: MemoryStore;
+  care: CareStore;
   leases: LeaseStore;
 }
 
@@ -578,6 +634,7 @@ export function storesOf(db: Db, clock: Clock): Stores {
     outbox: new OutboxStore(db, clock),
     timers: new TimerStore(db, clock),
     memory: new MemoryStore(db, clock),
+    care: new CareStore(db, clock),
     leases: new LeaseStore(db, clock),
   };
 }

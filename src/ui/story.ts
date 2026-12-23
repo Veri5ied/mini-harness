@@ -14,10 +14,11 @@ export type StoryItem =
   | { kind: "kid"; at: string; text: string; approvalId?: string }
   | { kind: "turn"; at: string; woke: "message" | "task"; outcome?: string }
   | { kind: "guard"; at: string; guard: string }
+  | { kind: "memory"; at: string; kept: string[]; refused: string[]; forgot: string[] }
   | {
       kind: "model";
       at: string;
-      purpose: "triage" | "agent";
+      purpose: "triage" | "agent" | "care";
       model: string;
       running: boolean;
       ms?: number;
@@ -37,7 +38,7 @@ export type StoryItem =
   | { kind: "check"; at: string; name: string; found?: boolean; running: boolean };
 
 type Block = Record<string, unknown>;
-const ORDER: Record<StoryItem["kind"], number> = { person: 0, approval: 0, outside: 0, turn: 1, guard: 2, model: 2, tool: 2, check: 2, kid: 3 };
+const ORDER: Record<StoryItem["kind"], number> = { person: 0, approval: 0, outside: 0, turn: 1, guard: 2, memory: 2, model: 2, tool: 2, check: 2, kid: 3 };
 const ms = (s: { startedAt: string; endedAt?: string }) => (s.endedAt ? Date.parse(s.endedAt) - Date.parse(s.startedAt) : undefined);
 const num = (v: unknown) => (typeof v === "number" ? v : undefined);
 
@@ -112,10 +113,13 @@ export function buildStory(harness: Harness, ownerId: string | undefined, turnId
     if (s.name.startsWith("invoke_agent")) {
       const key = String(s.attrs["harness.turn.key"] ?? "");
       items.push({ kind: "turn", at, woke: key.startsWith("task:") ? "task" : "message", ...(s.attrs[ATTR.outcome] ? { outcome: String(s.attrs[ATTR.outcome]) } : {}) });
+    } else if (s.name === "remember") {
+      const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+      items.push({ kind: "memory", at, kept: list(s.attrs["harness.memory.kept"]), refused: list(s.attrs["harness.memory.refused"]), forgot: list(s.attrs["harness.memory.forgot"]) });
     } else if (s.name.startsWith("guard ")) {
       items.push({ kind: "guard", at, guard: s.name.slice(6) });
     } else if (s.name.startsWith("chat ")) {
-      const purpose = s.name === "chat triage" ? "triage" : "agent";
+      const purpose = s.name === "chat triage" ? "triage" : s.name === "chat care" ? "care" : "agent";
       const reply = replyOf.get(s.spanId)?.blocks as Block[] | undefined;
       const root = spans.find((r) => r.name.startsWith("invoke_agent") && (r.spanId === s.parentId || spans.some((p) => p.spanId === s.parentId && p.parentId === r.spanId)));
       const decision = s.attrs[ATTR.triageDecision];

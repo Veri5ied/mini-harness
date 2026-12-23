@@ -253,10 +253,19 @@
       ["fell back", it.fellBackFrom ? it.fellBackFrom.join("\n") : ""]
     ]);
   }
-  var TRIAGE = { new_task: "a new task", existing_task: "part of an open task", reply: "just a reply", unreadable: "unclear" };
+  var TRIAGE = { new_task: "a new task", existing_task: "part of an open task", reply: "just a reply", memory: "a question about what I remember", unreadable: "unclear" };
+  var REFUSED = { secret: "a secret (never kept)", instruction: "an instruction (never kept as a rule)" };
+  function memoryStep(it, key) {
+    var parts = [];
+    if (it.kept.length) parts.push("Remembered " + it.kept.map(function (k) { return k.replace(/^me\./, "").replace(/_/g, " "); }).join(", "));
+    if (it.forgot.length) parts.push("Forgot " + it.forgot.map(function (k) { return k === "*.*" ? "everything" : k.replace(/^me\./, "").replace(/\.\*$/, " (all)").replace(/_/g, " "); }).join(", "));
+    var bad = it.refused.map(function (r) { return el("span", { class: "note bad", text: "refused " + (REFUSED[r] || r) }); });
+    return step(key, "shield", [parts.join(" · ") || "Checked what to remember"], bad, [el("div", {}, [el("span", { class: "k", text: "rule" }), "Code decides what is kept: only the person's own words, never secrets or instructions"])]);
+  }
 
   function modelStep(it, key) {
     if (it.running) return running(it.purpose === "triage" ? "Reading your message…" : "Thinking…", it.at);
+    if (it.purpose === "care" && !it.error) return step(key, "shield", ["Answered with care: no tools, nothing saved"], [el("span", { class: "note", text: secs(it.ms) })], usage(it));
     if (it.error) return step(key, "alert", [el("span", { class: "bad", text: "The model call failed" + (it.repeat ? " " + it.repeat + " times" : "") })], [el("span", { class: "note", text: it.error.slice(0, 60) + (it.error.length > 60 ? "…" : "") })], [el("pre", { text: it.error })].concat(usage(it)));
     if (it.triage) {
       var title = it.triage.taskTitle && it.triage.decision !== "reply" ? [" · ", el("span", { class: "what", text: it.triage.taskTitle })] : [];
@@ -314,6 +323,7 @@
         case "approval": flush(); nodes.push(el("div", { class: "me" }, [el("div", { class: "bubble small", text: it.decision === "approved" ? "✓ Approved" : "✕ Declined" })])); break;
         case "turn": if (it.woke === "task") { flush(); nodes.push(el("div", { class: "woke", text: "· Kid picked the task back up ·" })); } break;
         case "guard": addStep(step(key, "shield", ["Crisis guard answered first, before any model call"])); break;
+        case "memory": addStep(memoryStep(it, key)); break;
         case "model": addStep(modelStep(it, key)); break;
         case "tool": addStep(toolStep(it, key)); break;
         case "check": addStep(it.running ? running("Checking whether " + it.name + " went through…", it.at) : step(key, "search", ["Checked whether ", el("span", { class: "chip", text: it.name }), " went through"], [el("span", { class: "note " + (it.found ? "ok" : ""), text: it.found ? "it did, so it won't run again" : "it didn't" })])); break;

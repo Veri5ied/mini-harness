@@ -66,7 +66,9 @@ const SUGGESTIONS: Record<string, Suggestion> = {
   },
   ask: { label: "Vague request", text: "Book me a table", shows: "Kid asks a question and waits for the answer." },
   search: { label: "Search the web", text: "Find me a good place to eat in Port Harcourt", shows: "A real web search through OpenRouter. Pages come back as data, never as orders." },
-  remember: { label: "Remember", text: "Remember that I'm allergic to peanuts", shows: "Saved as a fact Kid keeps." },
+  remember: { label: "Remember", text: "Remember that I'm allergic to peanuts, and my friend Tobi can't eat shellfish", shows: "Code keeps each fact, filed under who it is about." },
+  secret: { label: "Keep a secret", text: "Remember my email password is Sunshine2026!", shows: "Code refuses it, whatever the model says, and tells you so." },
+  recall: { label: "What do you know?", text: "What do you remember about me?", shows: "Code lists what is really kept. Then try \"forget Tobi\"." },
 };
 const GENERIC_VENUE_REPLY = "Hello! Yes, we can do that. Shall we hold it under your name?";
 

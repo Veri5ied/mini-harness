@@ -95,6 +95,8 @@ export interface Approval {
 }
 
 export interface MemoryFact {
+  /** "me" for the person, or the name of someone they told Kid about. */
+  about: string;
   key: string;
   value: string;
   validFrom: string;

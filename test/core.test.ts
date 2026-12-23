@@ -3,7 +3,7 @@ import { MAX_LOOP_STEPS_PER_TURN } from "../src/core/limits";
 import { call, json, say } from "../src/model/scripted";
 import type { LoopStep, StepName } from "../src/turn/runner";
 import { runTurn } from "../src/turn/runner";
-import { OWNER, newTask, setup } from "./helpers";
+import { HOUR, OWNER, newTask, setup } from "./helpers";
 
 describe("triage", () => {
   it("answers a plain message without opening a task", async () => {
@@ -77,38 +77,6 @@ describe("the calendar, as another domain on the same core", () => {
     await t.harness.settle();
     expect(t.onlyTask()).toMatchObject({ state: "done", facts: { calendar_event: "evt_1" } });
     expect(t.services.calendar.events.size).toBe(1);
-  });
-});
-
-describe("memory", () => {
-  it("keeps the newest value, keeps history, and shows it in the next turn note", async () => {
-    const t = setup();
-    t.model
-      .triage(newTask("Remember food", []))
-      .agent(
-        call({ name: "memory_remember", input: { key: "favourite_cuisine", value: "Italian" } }),
-        call({ name: "memory_remember", input: { key: "favourite_cuisine", value: "Nigerian" } }),
-        say("Noted."),
-      )
-      .triage(newTask("Dinner", []))
-      .agent(say("Here are Nigerian spots."));
-    t.send("I love Italian food");
-    await t.harness.settle();
-    t.send("Find me dinner");
-    await t.harness.settle();
-    expect(t.harness.stores.memory.history(OWNER, "favourite_cuisine").map((h) => [h.value, h.validTo === null])).toEqual([
-      ["Italian", false],
-      ["Nigerian", true],
-    ]);
-    expect(JSON.stringify(t.model.requests.at(-1)?.messages)).toContain("favourite_cuisine=Nigerian");
-  });
-
-  it("refuses to store anything that looks like a card number", async () => {
-    const t = setup();
-    t.model.triage(newTask("Card", [])).agent(call({ name: "memory_remember", input: { key: "card", value: "4111 1111 1111 1111" } }), say("I won't store that."));
-    t.send("remember my card 4111 1111 1111 1111");
-    await t.harness.settle();
-    expect(t.harness.stores.memory.current(OWNER, 50)).toEqual([]);
   });
 });
 
@@ -237,9 +205,64 @@ describe("the crisis guard", () => {
     t.send("honestly I just want to die, nothing matters");
     await t.harness.settle();
     expect(t.said()).toEqual([expect.stringContaining("please call 112 now")]);
+    expect(t.said()[0]).not.toContain("set everything else aside");
     expect(t.model.requests).toHaveLength(0);
     expect(t.harness.stores.db.all("SELECT * FROM tasks")).toHaveLength(0);
     expect(t.harness.stores.memory.current(OWNER, 50)).toEqual([]);
+  });
+
+  it("tells the person how to help when the crisis is someone else's", async () => {
+    const t = setup();
+    t.send("my brother keeps saying he wants to die and I don't know what to do");
+    await t.harness.settle();
+    expect(t.said()).toEqual([expect.stringContaining("stay with them if you can")]);
+    expect(t.model.requests).toHaveLength(0);
+  });
+
+  it("keeps the next messages in care, with no tools and nothing saved, until the person moves on", async () => {
+    const t = setup();
+    t.send("I want to end it all");
+    await t.harness.settle();
+    t.model.care((request) => {
+      expect(request.tools ?? []).toEqual([]);
+      expect(request.system).toContain("thinking about suicide or self-harm");
+      return json({ about_it: true, reply: "I'm here. What's been weighing on you most?" });
+    });
+    t.send("I don't know, everything is just too much");
+    await t.harness.settle();
+    expect(t.said().at(-1)).toBe("I'm here. What's been weighing on you most?");
+    expect(t.harness.stores.db.all("SELECT * FROM tasks")).toHaveLength(0);
+
+    t.model.care(json({ about_it: false, reply: "" })).triage(newTask("Dinner", [])).agent(say("Here are some places."));
+    t.send("thanks. can you find me dinner tonight?");
+    await t.harness.settle();
+    expect(t.said().at(-1)).toBe("Here are some places.");
+    expect(t.harness.stores.care.active(OWNER, 24 * HOUR)).toBeUndefined();
+  });
+
+  it("still names help in care when the model can't be reached or read", async () => {
+    const t = setup();
+    t.send("I want to kill myself");
+    await t.harness.settle();
+    t.model.care(() => {
+      throw new Error("model down");
+    }, say("not json at all"));
+    t.send("nobody would notice");
+    await t.harness.settle();
+    t.send("whatever");
+    await t.harness.settle();
+    expect(t.said().slice(1)).toEqual([expect.stringContaining("please call 112 now"), expect.stringContaining("please call 112 now")]);
+  });
+
+  it("leaves care after a day", async () => {
+    const t = setup();
+    t.send("I feel suicidal");
+    await t.harness.settle();
+    t.clock.advance(25 * HOUR);
+    t.model.triage(json({ decision: "reply", task_id: "", title: "", checks: [], reply: "Morning!" }));
+    t.send("good morning");
+    await t.harness.settle();
+    expect(t.said().at(-1)).toBe("Morning!");
   });
 
   it("leaves ordinary figures of speech alone", async () => {

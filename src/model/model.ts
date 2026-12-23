@@ -3,7 +3,7 @@ import { COMPACT_AT_TOKENS } from "../core/limits";
 import type { ContentBlock, MessageParam, ToolSpec } from "../core/types";
 
 export interface ModelRequest {
-  purpose: "triage" | "agent";
+  purpose: "triage" | "agent" | "care";
   system: string;
   messages: MessageParam[];
   tools?: ToolSpec[];

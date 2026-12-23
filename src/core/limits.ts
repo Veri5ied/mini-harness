@@ -17,6 +17,8 @@ export const CONTINUE_AFTER_MS = 30_000;
 
 export const LEASE_MS = 10 * 60_000;
 export const MAX_MEMORY_FACTS_IN_CONTEXT = 50;
+/** After a crisis message, the person's messages stay in care this long unless they move on. */
+export const CARE_WINDOW_MS = 24 * 60 * 60_000;
 export const MAX_TOOL_RESULT_CHARS = 20_000;
 
 /** After a turn crashes, its key waits this long before it runs again, doubling each time. */

@@ -1,12 +1,11 @@
 import type { DomainPack, Services } from "../tools/tool";
 import { FakeCalendar, calendarPack } from "./calendar";
 import { FakeDining, diningPack } from "./dining";
-import { memoryPack } from "./memory";
 import { FakeMessaging, messagingPack } from "./messaging";
 import { FakeWeb, type WebService, webPack } from "./web";
 
 /** Adding a domain is adding a pack here and its service below. The core does not change. */
-export const DEFAULT_PACKS: DomainPack[] = [memoryPack, messagingPack, diningPack, calendarPack, webPack];
+export const DEFAULT_PACKS: DomainPack[] = [messagingPack, diningPack, calendarPack, webPack];
 
 export interface FakeServices extends Services {
   dining: FakeDining;

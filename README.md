@@ -33,6 +33,8 @@ message / reply / approval / timer
 | A long task keeps going | server-side compaction past 150k tokens, history still append-only | 0008 |
 | Kid asks instead of guessing | `ask_person` is a wait the person's answer wakes | 0006 |
 | Each caller acts only as themself | one token per owner; the body can't name another | 0011 |
+| A crisis gets help first, and care after | a phrase guard before any model; then replies with no tools until the person moves on | 0014, 0020 |
+| Memory holds only what the person said, and never a secret | facts from triage only; code refuses secrets and instructions; the person can list, correct and forget | 0009, 0020 |
 
 ## Run it
 
@@ -126,10 +128,10 @@ src/
 ├── store/       SQLite schema and one store per table
 ├── model/       the model port, Claude, OpenRouter, and the scripted model for tests
 ├── tools/       the tool contract and registry
-├── domains/     memory, messaging, dining, calendar
+├── domains/     messaging, dining, calendar, web search
 ├── turn/        the turn runner and its four loop steps
 ├── trace/       spans with OpenTelemetry GenAI names
-├── safety/      guards that run before the model
+├── safety/      the crisis guard and care, and what memory may keep
 ├── ui/          the live view: state snapshot and one static page
 ├── playground.ts  chat with Kid on a real model, with the live view
 ├── harness.ts   inbox, timers, leases, crash recovery, delivery
