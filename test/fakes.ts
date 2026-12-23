@@ -131,6 +131,9 @@ export interface FakeServices extends Services {
   calendar: FakeCalendar;
   web: FakeWeb;
   page: FakePages;
+  weather: FakeWeather;
+  currency: FakeRates;
+  maps: FakeMaps;
 }
 
 export const fakeServices = (): FakeServices => ({
@@ -139,4 +142,35 @@ export const fakeServices = (): FakeServices => ({
   calendar: new FakeCalendar(),
   web: new FakeWeb(),
   page: new FakePages(),
+  weather: new FakeWeather(),
+  currency: new FakeRates(),
+  maps: new FakeMaps(),
 });
+
+/** A forecast, a rate and a map, all fixed, for tests that must not touch the network. */
+export class FakeWeather {
+  asked: string[] = [];
+  async forecast(place: string, days: number) {
+    this.asked.push(place);
+    if (place.startsWith("Nowhere")) return undefined;
+    return {
+      place: "Port Harcourt, Rivers State, Nigeria",
+      days: Array.from({ length: days }, (_, i) => ({ date: `2026-12-${23 + i}`, summary: "showers", highC: 32.4, lowC: 23.6, rainChance: 80 })),
+    };
+  }
+}
+
+export class FakeRates {
+  async rate(from: string, to: string) {
+    return from === "USD" && to === "NGN" ? { rate: 1398.160694, asOf: "Wed, 23 Dec 2026" } : undefined;
+  }
+}
+
+export class FakeMaps {
+  async drive(from: string, to: string) {
+    return to.startsWith("Nowhere") ? `"${to}" wasn't found on the map.` : { from, to, km: 8.9, minutes: 8.6 };
+  }
+  async nearby(near: string, kind: string) {
+    return [{ name: "Medplus", kind, address: "Aba Road", phone: "+234 800 000 0000", hours: "Mo-Sa 08:00-21:00", website: "", km: 0.7 }];
+  }
+}

@@ -11,6 +11,7 @@ import { context } from "./turn/context";
 import { exit } from "./turn/exit";
 import { type Deps, type LoopStep, type StepName, type TurnState, runTurn } from "./turn/runner";
 import { triageStep } from "./turn/triage";
+import { nextTime } from "./domains/reminders";
 import { WORDS } from "./turn/words";
 
 /** Where messages to the person go: WhatsApp, push, or a log in development. */
@@ -49,7 +50,7 @@ export class Harness {
     this.tracer = new Tracer(db, options.clock);
     this.tools = new ToolRegistry(options.packs);
     // Built-in services run on the harness's own database, so they are always connected (decision 0022).
-    const services = { reminders: this.stores.reminders, ...options.services };
+    const services = { reminders: this.stores.reminders, lists: this.stores.lists, ...options.services };
     this.deps = {
       stores: this.stores,
       model: options.model,
@@ -130,9 +131,12 @@ export class Harness {
   /** Each due reminder goes out once, in the harness's own words, with no model call. */
   private sendReminders(): void {
     for (const r of this.stores.reminders.due()) {
+      const next = r.repeat === "none" ? undefined : nextTime(new Date(r.fireAt), r.repeat, this.deps.timeZoneOf(r.ownerId), this.options.clock.now());
       this.stores.db.tx(() => {
-        this.stores.outbox.enqueue({ key: `reminder:${r.id}`, ownerId: r.ownerId, taskId: null, text: WORDS.reminder(r.text) });
-        this.stores.reminders.markSent(r.id);
+        // Keyed by its time too, so a repeating reminder goes out once at each time, never twice.
+        this.stores.outbox.enqueue({ key: `reminder:${r.id}:${r.fireAt}`, ownerId: r.ownerId, taskId: null, text: WORDS.reminder(r.text) });
+        if (next) this.stores.reminders.moveTo(r.id, next);
+        else this.stores.reminders.markSent(r.id);
       });
     }
   }

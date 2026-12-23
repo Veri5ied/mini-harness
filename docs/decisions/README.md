@@ -28,3 +28,5 @@ only through a new record that replaces it.
 | [0020](0020-safety-and-memory.md) | What happens after a crisis message, and what may Kid remember? | Care with no tools until the person moves on; memory from their words only, decided in code |
 | [0021](0021-real-services-only.md) | Should the app run on fake services? | No: stand-ins live in tests; Kid gets a tool only when its real service is connected |
 | [0022](0022-pages-and-reminders.md) | How does Kid read pages safely, and how do reminders work? | Open only URLs the person or a tool gave, never private addresses; reminders sent by code at the local time |
+| [0023](0023-everyday-tools.md) | Which everyday tools ship with no account, and what does code do? | Weather, currency, maps, lists, a calculator and repeating reminders; sums and dates in code |
+| [0024](0024-sharing-the-playground.md) | How is the playground shared safely? | Only behind an access code, data on disk, random chat ids; Fly.io or a Cloudflare Tunnel |

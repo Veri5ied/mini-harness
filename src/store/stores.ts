@@ -549,6 +549,8 @@ export class MemoryStore {
 
 // ---------- reminders ----------
 
+export type Repeat = "none" | "daily" | "weekdays" | "weekly";
+
 export class ReminderStore {
   constructor(
     private db: Db,
@@ -556,28 +558,29 @@ export class ReminderStore {
   ) {}
 
   /** Once per key: a retried call gets the reminder it already made. */
-  set(ownerId: string, input: { text: string; fireAt: Date; key: string; taskId: string | null }) {
+  set(ownerId: string, input: { text: string; fireAt: Date; key: string; taskId: string | null; repeat?: Repeat }) {
     this.db.run(
-      "INSERT OR IGNORE INTO reminders (id, key, owner_id, task_id, text, fire_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT OR IGNORE INTO reminders (id, key, owner_id, task_id, text, fire_at, repeat) VALUES (?, ?, ?, ?, ?, ?, ?)",
       newId("rem"),
       input.key,
       ownerId,
       input.taskId,
       input.text,
       input.fireAt.toISOString(),
+      input.repeat ?? "none",
     );
     return this.find(input.key)!;
   }
 
+  private row = (row: Row) => ({ id: String(row.id), text: String(row.text), fireAt: String(row.fire_at), repeat: String(row.repeat) as Repeat });
+
   find(key: string) {
-    const row = this.db.get("SELECT id, text, fire_at FROM reminders WHERE key = ?", key);
-    return row && { id: String(row.id), text: String(row.text), fireAt: String(row.fire_at) };
+    const row = this.db.get("SELECT id, text, fire_at, repeat FROM reminders WHERE key = ?", key);
+    return row && this.row(row);
   }
 
   upcoming(ownerId: string) {
-    return this.db
-      .all("SELECT id, text, fire_at FROM reminders WHERE owner_id = ? AND sent_at IS NULL AND cancelled_at IS NULL ORDER BY fire_at", ownerId)
-      .map((row) => ({ id: String(row.id), text: String(row.text), fireAt: String(row.fire_at) }));
+    return this.db.all("SELECT id, text, fire_at, repeat FROM reminders WHERE owner_id = ? AND sent_at IS NULL AND cancelled_at IS NULL ORDER BY fire_at", ownerId).map(this.row);
   }
 
   cancel(ownerId: string, id: string): boolean {
@@ -586,12 +589,73 @@ export class ReminderStore {
 
   due() {
     return this.db
-      .all("SELECT id, owner_id, text FROM reminders WHERE sent_at IS NULL AND cancelled_at IS NULL AND fire_at <= ? ORDER BY fire_at", iso(this.clock))
-      .map((row) => ({ id: String(row.id), ownerId: String(row.owner_id), text: String(row.text) }));
+      .all("SELECT id, owner_id, text, fire_at, repeat FROM reminders WHERE sent_at IS NULL AND cancelled_at IS NULL AND fire_at <= ? ORDER BY fire_at", iso(this.clock))
+      .map((row) => ({ ...this.row(row), ownerId: String(row.owner_id) }));
   }
 
   markSent(id: string): void {
     this.db.run("UPDATE reminders SET sent_at = ? WHERE id = ?", iso(this.clock), id);
+  }
+
+  /** A repeating reminder moves on to its next time instead of closing. */
+  moveTo(id: string, fireAt: Date): void {
+    this.db.run("UPDATE reminders SET fire_at = ? WHERE id = ?", fireAt.toISOString(), id);
+  }
+}
+
+// ---------- lists ----------
+
+export class ListStore {
+  constructor(
+    private db: Db,
+    private clock: Clock,
+  ) {}
+
+  /** Once per key: a retried add adds nothing more. Items already on the list aren't added twice. */
+  add(ownerId: string, list: string, items: string[], key: string): number {
+    return this.db.tx(() => {
+      if (this.added(key)) return this.added(key);
+      const have = new Set(this.show(ownerId, list).map((s) => s.toLowerCase()));
+      let n = 0;
+      for (const item of items) {
+        if (have.has(item.toLowerCase())) continue;
+        have.add(item.toLowerCase());
+        this.db.run("INSERT INTO list_items (owner_id, list, item, add_key, added_at) VALUES (?, ?, ?, ?, ?)", ownerId, list, item, key, iso(this.clock));
+        n++;
+      }
+      return n;
+    });
+  }
+
+  added(key: string): number {
+    return Number(this.db.get("SELECT COUNT(*) AS n FROM list_items WHERE add_key = ?", key)?.n ?? 0);
+  }
+
+  show(ownerId: string, list: string): string[] {
+    return this.db.all("SELECT item FROM list_items WHERE owner_id = ? AND list = ? AND removed_at IS NULL ORDER BY id", ownerId, list).map((r) => String(r.item));
+  }
+
+  names(ownerId: string): { list: string; count: number }[] {
+    return this.db
+      .all("SELECT list, COUNT(*) AS n FROM list_items WHERE owner_id = ? AND removed_at IS NULL GROUP BY list ORDER BY MAX(id) DESC", ownerId)
+      .map((r) => ({ list: String(r.list), count: Number(r.n) }));
+  }
+
+  /** Matches items whole, ignoring case, or by a word they contain when only one item has it. */
+  remove(ownerId: string, list: string, items: string[]): string[] {
+    return this.db.tx(() => {
+      const open = this.db.all("SELECT id, item FROM list_items WHERE owner_id = ? AND list = ? AND removed_at IS NULL", ownerId, list).map((r) => ({ id: Number(r.id), item: String(r.item) }));
+      const gone = items.includes("*")
+        ? open
+        : items.flatMap((want) => {
+            const w = want.trim().toLowerCase();
+            const exact = open.filter((o) => o.item.toLowerCase() === w);
+            const partial = open.filter((o) => o.item.toLowerCase().includes(w));
+            return exact.length ? exact : partial.length === 1 ? partial : [];
+          });
+      for (const g of gone) this.db.run("UPDATE list_items SET removed_at = ? WHERE id = ?", iso(this.clock), g.id);
+      return [...new Set(gone.map((g) => g.item))];
+    });
   }
 }
 
@@ -669,6 +733,7 @@ export interface Stores {
   memory: MemoryStore;
   care: CareStore;
   reminders: ReminderStore;
+  lists: ListStore;
   leases: LeaseStore;
 }
 
@@ -685,6 +750,7 @@ export function storesOf(db: Db, clock: Clock): Stores {
     memory: new MemoryStore(db, clock),
     care: new CareStore(db, clock),
     reminders: new ReminderStore(db, clock),
+    lists: new ListStore(db, clock),
     leases: new LeaseStore(db, clock),
   };
 }

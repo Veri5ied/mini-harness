@@ -1,16 +1,33 @@
 import type { DomainPack, Services } from "../tools/tool";
+import { calcPack } from "./calc";
 import { calendarPack } from "./calendar";
+import { currencyPack } from "./currency";
 import { diningPack } from "./dining";
+import { listsPack } from "./lists";
+import { mapsPack } from "./maps";
 import { messagingPack } from "./messaging";
 import { pagePack } from "./page";
 import { remindersPack } from "./reminders";
+import { weatherPack } from "./weather";
 import { webPack } from "./web";
 
 /** Every domain Kid knows. Adding one is adding its pack here; the core does not change. */
-export const ALL_PACKS: DomainPack[] = [messagingPack, diningPack, calendarPack, webPack, pagePack, remindersPack];
+export const ALL_PACKS: DomainPack[] = [
+  messagingPack,
+  diningPack,
+  calendarPack,
+  webPack,
+  pagePack,
+  mapsPack,
+  weatherPack,
+  currencyPack,
+  remindersPack,
+  listsPack,
+  calcPack,
+];
 
 /** Services the harness runs itself, on its own database: always connected. */
-const BUILT_IN = new Set(["reminders"]);
+const BUILT_IN = new Set(["reminders", "lists", "calc"]);
 
 /**
  * The packs whose service is really connected (decision 0021). Kid gets no tool it cannot use for

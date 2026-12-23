@@ -6,6 +6,7 @@ export interface Reminder {
   id: string;
   text: string;
   fireAt: string;
+  repeat?: "none" | "daily" | "weekdays" | "weekly";
 }
 
 /**
@@ -13,7 +14,7 @@ export interface Reminder {
  * model call (decision 0022). It is a built-in service: always connected.
  */
 export interface ReminderService {
-  set(ownerId: string, input: { text: string; fireAt: Date; key: string; taskId: string }): Reminder;
+  set(ownerId: string, input: { text: string; fireAt: Date; key: string; taskId: string; repeat?: "none" | "daily" | "weekdays" | "weekly" }): Reminder;
   find(key: string): Reminder | undefined;
   upcoming(ownerId: string): Reminder[];
   cancel(ownerId: string, id: string): boolean;
@@ -27,7 +28,26 @@ const setInput = z.strictObject({
   date: z.string().max(20).describe('"today", "tomorrow", a weekday such as "friday" (the next one), or YYYY-MM-DD. Empty when in_minutes is used.'),
   time: z.string().max(5).describe("24-hour HH:mm in the person's own time, such as 18:00. Empty when in_minutes is used."),
   in_minutes: z.number().int().min(0).max(527_040).describe("For \"in 20 minutes\": the minutes from now. Otherwise 0."),
+  repeat: z.enum(["none", "daily", "weekdays", "weekly"]).describe('"none" for once; otherwise how often, at the same local time'),
 });
+
+/**
+ * The next time a repeating reminder is due after `after`: the same local wall-clock time on the
+ * next day, weekday or week, so 8:00 stays 8:00 across a clock change. Times missed while the
+ * harness was down are skipped, not sent in a burst.
+ */
+export function nextTime(last: Date, repeat: "daily" | "weekdays" | "weekly", tz: string, after: Date): Date {
+  const [date, time] = localOf(last, tz).split("T") as [string, string];
+  let day = Date.parse(`${date}T12:00:00Z`);
+  for (let i = 0; i < 4000; i++) {
+    day += (repeat === "weekly" ? 7 : 1) * 24 * 60 * 60_000;
+    const weekday = new Date(day).getUTCDay();
+    if (repeat === "weekdays" && (weekday === 0 || weekday === 6)) continue;
+    const at = zonedToUtc(`${new Date(day).toISOString().slice(0, 10)}T${time}`, tz);
+    if (at && at.getTime() > after.getTime()) return at;
+  }
+  throw new Error("no next time for this reminder");
+}
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -53,12 +73,13 @@ export function whenOf(input: { date: string; time: string; in_minutes: number }
   return zonedToUtc(local, tz) ?? `${local} isn't a time that exists in ${tz}`;
 }
 
-const said = (r: Reminder, tz: string) => `${spoken(new Date(r.fireAt), tz)}: ${r.text}`;
+const REPEATS = { none: "", daily: ", every day", weekdays: ", every weekday", weekly: ", every week" } as const;
+const said = (r: Reminder, tz: string) => `${spoken(new Date(r.fireAt), tz)}${REPEATS[r.repeat ?? "none"]}: ${r.text}`;
 
 const set: Tool<z.infer<typeof setInput>> = {
   name: "reminders_set",
   description:
-    "Set a reminder the person gets in this chat at a time they choose. Their time zone and today's date are known: never ask for either. Pass their words (\"tomorrow\", \"friday\", \"18:00\", or in_minutes) and the harness works out the time. A reminder contacts no one; it only reminds them. Ask only if they gave no time at all.",
+    "Set a reminder the person gets in this chat at a time they choose. Their time zone and today's date are known: never ask for either. Pass their words (\"tomorrow\", \"friday\", \"18:00\", or in_minutes) and the harness works out the time. For \"every morning\" or \"every Monday\", set repeat. A reminder contacts no one; it only reminds them. Ask only if they gave no time at all.",
   input: setInput,
   kind: "write",
   approval: "never",
@@ -70,7 +91,7 @@ const set: Tool<z.infer<typeof setInput>> = {
     const now = ctx.clock.now().getTime();
     if (fireAt.getTime() <= now) throw new DefiniteFailure(`${spoken(fireAt, ctx.timeZone)} has already passed; it is now ${localOf(ctx.clock.now(), ctx.timeZone)}`);
     if (fireAt.getTime() - now > MAX_AHEAD_MS) throw new DefiniteFailure("reminders can be at most a year ahead");
-    const r = reminders(ctx).set(ctx.task.ownerId, { text: input.text.trim(), fireAt, key: ctx.idempotencyKey, taskId: ctx.task.id });
+    const r = reminders(ctx).set(ctx.task.ownerId, { text: input.text.trim(), fireAt, key: ctx.idempotencyKey, taskId: ctx.task.id, repeat: input.repeat });
     return { content: `Reminder ${r.id} set for ${said(r, ctx.timeZone)}.`, facts: { reminder_set: { id: r.id, at: r.fireAt } }, result: { id: r.id } };
   },
   /** Our own database: the reminder is there under this key or it is not. */

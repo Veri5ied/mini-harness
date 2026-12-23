@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { systemClock } from "./core/util";
 import { packsFor } from "./domains";
+import { OpenExchangeRates, OpenMeteoWeather, OsmMaps } from "./domains/freeServices";
 import { HttpPageReader } from "./domains/httpPage";
 import { OpenRouterWeb } from "./domains/openrouterWeb";
 import { Harness, type Sender } from "./harness";
@@ -36,6 +37,9 @@ const consoleSender: Sender = {
  */
 const services = {
   page: new HttpPageReader(),
+  weather: new OpenMeteoWeather(),
+  currency: new OpenExchangeRates(),
+  maps: new OsmMaps(),
   ...(env.OPENROUTER_API_KEY ? { web: new OpenRouterWeb({ apiKey: env.OPENROUTER_API_KEY, model: env.WEB_MODEL ?? "openai/gpt-4.1-mini" }) } : {}),
 };
 const packs = packsFor(services);

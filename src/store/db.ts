@@ -104,10 +104,24 @@ CREATE TABLE IF NOT EXISTS reminders (
   task_id TEXT,
   text TEXT NOT NULL,
   fire_at TEXT NOT NULL,
+  repeat TEXT NOT NULL DEFAULT 'none',
   sent_at TEXT,
   cancelled_at TEXT
 );
 CREATE INDEX IF NOT EXISTS reminders_due ON reminders(sent_at, cancelled_at, fire_at);
+
+-- Lists and notes the person keeps (decision 0023). An item is closed, never deleted.
+CREATE TABLE IF NOT EXISTS list_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id TEXT NOT NULL,
+  list TEXT NOT NULL,
+  item TEXT NOT NULL,
+  add_key TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  removed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS list_items_open ON list_items(owner_id, list, removed_at);
+CREATE INDEX IF NOT EXISTS list_items_key ON list_items(add_key);
 
 -- A crisis message puts the person in care for a while (decision 0020). Nothing they said is kept.
 CREATE TABLE IF NOT EXISTS care (
@@ -139,6 +153,8 @@ CREATE INDEX IF NOT EXISTS spans_turn ON spans(turn_id);
 function migrate(sql: DatabaseSync): void {
   const columns = sql.prepare("PRAGMA table_info(memory)").all().map((c) => String((c as Row).name));
   if (!columns.includes("about")) sql.exec("ALTER TABLE memory ADD COLUMN about TEXT NOT NULL DEFAULT 'me'");
+  const reminderColumns = sql.prepare("PRAGMA table_info(reminders)").all().map((c) => String((c as Row).name));
+  if (!reminderColumns.includes("repeat")) sql.exec("ALTER TABLE reminders ADD COLUMN repeat TEXT NOT NULL DEFAULT 'none'");
   sql.exec(`DROP INDEX IF EXISTS memory_current;
 CREATE UNIQUE INDEX IF NOT EXISTS memory_current_about ON memory(owner_id, about COLLATE NOCASE, key) WHERE valid_to IS NULL;`);
 }

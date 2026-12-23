@@ -42,7 +42,7 @@ describe("reminders (decision 0022)", () => {
       .triage(newTask("Remind me to call the hotel", ["reminder_set"]))
       .agent((request) => {
         expect(JSON.stringify(request.messages)).toContain("in Africa/Lagos, the person's time zone (local 2026-12-23T11:00");
-        return call({ name: "reminders_set", input: { text: "call the hotel", date: "today", time: "18:00", in_minutes: 0 } });
+        return call({ name: "reminders_set", input: { text: "call the hotel", date: "today", time: "18:00", in_minutes: 0, repeat: "none" } });
       }, say("I'll remind you at 6pm."));
     t.send("Remind me at 6pm to call the hotel");
     await t.harness.settle();
@@ -63,7 +63,7 @@ describe("reminders (decision 0022)", () => {
 
   it("refuses a time that has passed, and says what time it is", async () => {
     const t = setup();
-    t.model.triage(newTask("Reminder", [])).agent(call({ name: "reminders_set", input: { text: "x", date: "today", time: "09:00", in_minutes: 0 } }), (request) => {
+    t.model.triage(newTask("Reminder", [])).agent(call({ name: "reminders_set", input: { text: "x", date: "today", time: "09:00", in_minutes: 0, repeat: "none" } }), (request) => {
       expect(JSON.stringify(request.messages.at(-1))).toContain("has already passed; it is now 2026-12-23T11:00");
       return say("That time has passed. When should I remind you?");
     });
@@ -75,7 +75,7 @@ describe("reminders (decision 0022)", () => {
   it("lists and cancels only the person's own reminders, and a cancelled one never goes out", async () => {
     const t = setup();
     t.model.triage(newTask("Reminders", [])).agent(
-      call({ name: "reminders_set", input: { text: "pay rent", date: "tomorrow", time: "09:00", in_minutes: 0 } }),
+      call({ name: "reminders_set", input: { text: "pay rent", date: "tomorrow", time: "09:00", in_minutes: 0, repeat: "none" } }),
       call({ name: "reminders_list", input: {} }),
       (request) => {
         const id = /(rem_[a-z0-9]+)/i.exec(JSON.stringify(request.messages.at(-1)))![1]!;
@@ -93,7 +93,7 @@ describe("reminders (decision 0022)", () => {
 
   it("uses each person's own time zone", async () => {
     const t = setup({ timeZoneOf: () => "America/New_York" });
-    t.model.triage(newTask("Reminder", [])).agent(call({ name: "reminders_set", input: { text: "standup", date: "2026-12-23", time: "09:00", in_minutes: 0 } }), say("Set."));
+    t.model.triage(newTask("Reminder", [])).agent(call({ name: "reminders_set", input: { text: "standup", date: "2026-12-23", time: "09:00", in_minutes: 0, repeat: "none" } }), say("Set."));
     t.send("Remind me at 9am my time about standup");
     await t.harness.settle();
     expect(t.harness.stores.reminders.upcoming(OWNER)).toMatchObject([{ fireAt: "2026-12-23T14:00:00.000Z" }]);
@@ -120,7 +120,7 @@ describe("asking the person (decision 0022)", () => {
       .triage(newTask("Reminder", ["reminder_set"]))
       .agent(call({ name: "ask_person", input: { question: "What is the exact date for tomorrow, and your time zone?" } }), (request) => {
         expect(JSON.stringify(request.messages.at(-1))).toContain("local 2026-12-23T11:00) in Africa/Lagos");
-        return call({ name: "reminders_set", input: { text: "call Ada", date: "tomorrow", time: "09:00", in_minutes: 0 } });
+        return call({ name: "reminders_set", input: { text: "call Ada", date: "tomorrow", time: "09:00", in_minutes: 0, repeat: "none" } });
       }, say("I'll remind you tomorrow at 9."));
     t.send("Remind me tomorrow at 9am to call Ada");
     await t.harness.settle();
