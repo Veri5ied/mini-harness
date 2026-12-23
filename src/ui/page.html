@@ -142,7 +142,7 @@
  <div class="chat">
   <header>
     <span class="name">Kid</span>
-    <span class="pill" title="The services are fakes: nothing is really booked or sent"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>fake services</span>
+    <span class="pill" id="pill" title="The services are fakes: nothing is really booked or sent"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span id="pill-text">fake services</span></span>
     <span class="spacer"></span>
     <button class="icon-btn" id="new" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
   </header>
@@ -416,6 +416,8 @@
       play = p;
       document.getElementById("model").textContent = p.model || "Choose a model";
       input.placeholder = p.model ? "Ask Kid anything" : "Choose a model to start";
+      document.getElementById("pill-text").textContent = p.web === "real" ? "fake services · real web search" : "fake services";
+      document.getElementById("pill").title = p.web === "real" ? "Bookings, messages and calendar are fakes. Web search is real, through OpenRouter." : "The services are fakes: nothing is really booked or sent";
       document.getElementById("provider").textContent = !p.model ? "" : ({ openrouter: "OpenRouter", anthropic: "Anthropic", chain: "with fallbacks" }[p.provider] || p.provider) + (p.keyFrom === "browser" ? " · your key" : "");
       if (changed) { seen = {}; openKeys = {}; }
       fill("suggest", p.suggestions.map(function (sg) {

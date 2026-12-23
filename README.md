@@ -65,7 +65,9 @@ are fakes, so nothing is booked or sent. It listens on 127.0.0.1 only.
   time, tokens, cost, the tool's input and what it returned. Approve or decline in the chat.
 - **Inside the harness**, always beside the chat: what it is doing right now, the turn runner,
   tasks with their checks and waits, the action ledger, timers counting down, and the raw trace.
-- **Things to try**: book a table, a lost answer, prompt injection, a vague request, remember.
+- **Things to try**: book a table, a lost answer, prompt injection, a vague request, a web
+  search, remember. With an OpenRouter key, web search is real (about $0.007 a search, on your
+  OpenRouter credits); everything else stays fake.
 
 On the real server the same page is at `/ui`, and its data is for the operator only: open
 `/ui?token=<OPERATOR_TOKEN>`, and add `&owner=<id>` to follow one person.
