@@ -112,3 +112,19 @@ describe("what a task to find something needs (decision 0018)", () => {
     expect(t.said()).toEqual(["The front desk is +234 816 282 3170."]);
   });
 });
+
+describe("asking the person (decision 0022)", () => {
+  it("won't ask them the date or their time zone, and hands Kid both instead", async () => {
+    const t = setup();
+    t.model
+      .triage(newTask("Reminder", ["reminder_set"]))
+      .agent(call({ name: "ask_person", input: { question: "What is the exact date for tomorrow, and your time zone?" } }), (request) => {
+        expect(JSON.stringify(request.messages.at(-1))).toContain("local 2026-12-23T11:00) in Africa/Lagos");
+        return call({ name: "reminders_set", input: { text: "call Ada", date: "tomorrow", time: "09:00", in_minutes: 0 } });
+      }, say("I'll remind you tomorrow at 9."));
+    t.send("Remind me tomorrow at 9am to call Ada");
+    await t.harness.settle();
+    expect(t.onlyTask().state).toBe("done");
+    expect(t.said()).toEqual(["I'll remind you tomorrow at 9."]);
+  });
+});

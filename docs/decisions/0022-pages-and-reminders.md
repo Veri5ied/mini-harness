@@ -36,6 +36,10 @@ connects to, so a name that changes what it points at between two lookups can't 
   (`whenOf`, `src/core/time.ts`). The first version asked the model for a full local date, and
   gpt-4.1-nano asked the person "what is the date tomorrow?" instead. A time that has passed, an hour a clock change skips, or one more
   than a year ahead is refused with the reason, and the turn note gives the local time now.
+- Kid never asks the person the date, the time or their time zone: `ask_person` refuses those
+  questions in code and hands Kid the values. Questions about what the person wants ("what time
+  would you like?") still go through. gpt-4.1-nano asked "what is the exact date for tomorrow?"
+  even with the date in its turn note.
 - The person's time zone comes from `timeZoneOf`: the playground sends the browser's, and the
   server uses `DEFAULT_TIME_ZONE`, then Africa/Lagos.
 - `reminders_list` and `reminders_cancel` work on the person's own reminders only.

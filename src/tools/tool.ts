@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Target, Task, ToolSpec, Wait } from "../core/types";
 import { PERSON_GIVE_UP_MS } from "../core/limits";
+import { localOf, spoken } from "../core/time";
 import type { Clock } from "../core/util";
 import type { MemoryStore } from "../store/stores";
 
@@ -171,15 +172,27 @@ const askInput = z.strictObject({
  * Asking the person is a wait like any other: the turn stops, the question is sent once, and their
  * next message about this task wakes it. Without it, a question would end the plan unfinished.
  */
+/** Questions about what today is, never about what the person wants: the harness knows these. */
+const KNOWN_TO_HARNESS =
+  /\b(what('?s| is) (the |today'?s |tomorrow'?s )?date( today| tomorrow)?\b|(today|tomorrow)'?s date|exact date (for|of) (today|tomorrow)|what day is (it|today|tomorrow)|what time is it|time ?zone|your local time)/i;
+
 const askPerson: Tool<z.infer<typeof askInput>> = {
   name: "ask_person",
   description:
-    "Ask the person something only they can tell you, such as a time, a place or a choice between options, then stop. Use it instead of guessing details that change what is booked, sent or scheduled. Their answer arrives in the next turn.",
+    "Ask the person something only they can tell you and haven't told you, such as a choice between options, then stop. Never ask what you already have: their message, the turn note (today's date, the time, their time zone) or a tool can tell you. Their answer arrives in the next turn.",
   input: askInput,
   kind: "read",
   approval: "never",
   external: false,
-  async run(input) {
+  async run(input, ctx) {
+    // The harness always knows the date, the time and the person's time zone (decision 0022).
+    if (KNOWN_TO_HARNESS.test(input.question)) {
+      const now = ctx.clock.now();
+      return {
+        content: `Don't ask that: it is now ${spoken(now, ctx.timeZone)} (local ${localOf(now, ctx.timeZone)}) in ${ctx.timeZone}, the person's time zone. Use it and carry on with the tool you need.`,
+        isError: true,
+      };
+    }
     return { content: "Asked. Stop here; their answer comes in the next turn.", wait: { kind: "person", for: "your answer", question: input.question, giveUpAfterMs: PERSON_GIVE_UP_MS } };
   },
 };
