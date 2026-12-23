@@ -103,7 +103,9 @@ describe("bring your own key", () => {
       seen.push(String((init.headers as Record<string, string>).authorization));
       return new Response("{}", { status: 401 });
     }) as unknown as typeof fetch;
-    expect(await checkOpenRouterKey("sk-or-wrong", fn)).toEqual({ ok: false, reason: "OpenRouter doesn't accept this key" });
+    const refused = await checkOpenRouterKey("sk-or-wrong", fn);
+    expect(refused.ok).toBe(false);
+    expect(!refused.ok && refused.reason).toContain("starts with sk-or-v1-");
     expect(seen).toEqual(["Bearer sk-or-wrong"]);
   });
 });

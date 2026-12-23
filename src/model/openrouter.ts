@@ -214,5 +214,9 @@ export async function listOpenRouterModels(fetchFn: typeof fetch = fetch): Promi
 export async function checkOpenRouterKey(apiKey: string, fetchFn: typeof fetch = fetch): Promise<{ ok: true } | { ok: false; reason: string }> {
   const response = await fetchFn("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${apiKey}` } });
   if (response.ok) return { ok: true };
-  return { ok: false, reason: response.status === 401 ? "OpenRouter doesn't accept this key" : `OpenRouter answered ${response.status}` };
+  if (response.status === 401 || response.status === 403) {
+    const shape = /^sk-or-v1-[0-9a-f]{64}$/i.test(apiKey) ? "" : " It doesn't look like an OpenRouter key, which starts with sk-or-v1-.";
+    return { ok: false, reason: `OpenRouter says this key isn't valid: it may have been deleted or disabled, or copied only in part.${shape} Make a new one at openrouter.ai/settings/keys and paste it here.` };
+  }
+  return { ok: false, reason: `OpenRouter answered ${response.status} while checking the key; try again in a moment.` };
 }
