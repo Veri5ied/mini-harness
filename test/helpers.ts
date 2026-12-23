@@ -1,7 +1,7 @@
 import { openDb } from "../src/store/nodeSqlite";
 import { ALL_PACKS } from "../src/domains";
 import { type FakeServices, fakeServices } from "./fakes";
-import { Harness } from "../src/harness";
+import { Harness, type HarnessOptions } from "../src/harness";
 import { ScriptedModel, json } from "../src/model/scripted";
 
 export class FakeClock {
@@ -15,11 +15,11 @@ export class FakeClock {
 export const OWNER = "usr_ada";
 export const HOUR = 60 * 60_000;
 
-export function setup(options: { timeZoneOf?: (ownerId: string) => string } = {}) {
+export function setup(options: { timeZoneOf?: (ownerId: string) => string; hereOf?: HarnessOptions["hereOf"] } = {}) {
   const clock = new FakeClock();
   const model = new ScriptedModel();
   const services: FakeServices = fakeServices();
-  const harness = new Harness({ db: openDb(":memory:"), model, packs: ALL_PACKS, services, clock, timeZoneOf: options.timeZoneOf ?? (() => "Africa/Lagos") });
+  const harness = new Harness({ db: openDb(":memory:"), model, packs: ALL_PACKS, services, clock, timeZoneOf: options.timeZoneOf ?? (() => "Africa/Lagos"), ...(options.hereOf ? { hereOf: options.hereOf } : {}) });
   let n = 0;
   const send = (text: string) => harness.receiveMessage({ ownerId: OWNER, messageId: `m${++n}`, text });
   const said = () => harness.stores.outbox.forOwner(OWNER).map((m) => m.text);

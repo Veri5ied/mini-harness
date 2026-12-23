@@ -1,3 +1,4 @@
+import type { Here } from "../core/place";
 import { MAX_LOOP_STEPS_PER_TURN } from "../core/limits";
 import type { Wait } from "../core/types";
 import type { Clock } from "../core/util";
@@ -29,6 +30,8 @@ export interface Deps {
   clock: Clock;
   /** The person's IANA time zone. */
   timeZoneOf: (ownerId: string) => string;
+  /** Where the person is, from their device, if they shared it (decision 0028). */
+  hereOf?: (ownerId: string) => Here | undefined;
 }
 
 export interface TurnState {

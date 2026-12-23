@@ -1,3 +1,4 @@
+import { hereLine } from "../core/place";
 import { localOf, spoken } from "../core/time";
 import { rememberedForModel } from "./memoryView";
 import { MAX_MEMORY_FACTS_IN_CONTEXT } from "../core/limits";
@@ -130,6 +131,7 @@ function turnNote(task: Task, deps: Deps): string {
   return [
     `[harness] Turn note.`,
     `Now: ${spoken(deps.clock.now(), deps.timeZoneOf(task.ownerId))} in ${deps.timeZoneOf(task.ownerId)}, the person's time zone (local ${localOf(deps.clock.now(), deps.timeZoneOf(task.ownerId))}; UTC ${deps.clock.now().toISOString()})`,
+    hereLine(deps.hereOf?.(task.ownerId), deps.clock.now()),
     `Task: ${task.title} (${task.id}). ${task.checks.length ? `It is done when these facts exist: ${task.checks.join(", ")}.` : "It is done when you finish the work."}`,
     `Known facts: ${Object.keys(facts).length ? JSON.stringify(facts) : "none yet"}`,
     `People and things you may act on: ${targets || "none yet; search first"}`,

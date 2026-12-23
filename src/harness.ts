@@ -1,3 +1,4 @@
+import type { Here } from "./core/place";
 import { CRASH_BACKOFF_MAX_MS, CRASH_BACKOFF_MS, LEASE_MS } from "./core/limits";
 import type { Clock } from "./core/util";
 import { newId } from "./core/util";
@@ -30,6 +31,8 @@ export interface HarnessOptions {
   log?: (event: Record<string, unknown>) => void;
   /** Each person's IANA time zone. Defaults to DEFAULT_TIME_ZONE, then Africa/Lagos. */
   timeZoneOf?: (ownerId: string) => string;
+  /** Where each person is, from their device, if they shared it (decision 0028). */
+  hereOf?: (ownerId: string) => Here | undefined;
 }
 
 const DEFAULT_TIME_ZONE = globalThis.process?.env?.DEFAULT_TIME_ZONE ?? "Africa/Lagos";
@@ -62,6 +65,7 @@ export class Harness {
       tracer: this.tracer,
       clock: options.clock,
       timeZoneOf: options.timeZoneOf ?? (() => DEFAULT_TIME_ZONE),
+      ...(options.hereOf ? { hereOf: options.hereOf } : {}),
     };
     this.steps = { triage: triageStep(this.tools), context, agent_loop: agentLoop, exit };
   }

@@ -31,7 +31,7 @@ export type PlaceKind = (typeof PLACE_KINDS)[number];
 const maps = (ctx: ToolContext) => serviceOf<MapsService>(ctx, "maps");
 
 const driveInput = z.strictObject({
-  from: z.string().min(2).max(200).describe("Where they start: an area, an address or a landmark, with the city"),
+  from: z.string().min(2).max(200).describe("Where they start: an area, an address or a landmark, with the city, or the person's coordinates from the turn note"),
   to: z.string().min(2).max(200).describe("Where they're going, the same way"),
 });
 
@@ -53,7 +53,7 @@ const travel: Tool<z.infer<typeof driveInput>> = {
 };
 
 const nearbyInput = z.strictObject({
-  near: z.string().min(2).max(200).describe("An area, address or landmark, with the city: \"GRA Phase 2, Port Harcourt\""),
+  near: z.string().min(2).max(200).describe("An area, address or landmark, with the city: \"GRA Phase 2, Port Harcourt\", or the person's coordinates from the turn note"),
   kind: z.enum(PLACE_KINDS),
 });
 

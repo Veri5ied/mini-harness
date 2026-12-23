@@ -65,6 +65,18 @@
   @media (prefers-reduced-motion: reduce) { .dashed, .shimmer { animation: none; } .shimmer { color: var(--ink); } }
 
   .answer { white-space: pre-wrap; word-wrap: break-word; margin: 6px 0 14px; }
+  .answer .md { white-space: normal; line-height: 1.55; }
+  .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+  .md p { margin: 0 0 10px; } .md ul, .md ol { margin: 0 0 10px; padding-left: 22px; } .md li { margin: 3px 0; }
+  .md h3, .md h4, .md h5, .md h6 { margin: 14px 0 6px; font-size: 1.02em; font-weight: 650; }
+  .md a { color: var(--accent, #6ea8fe); text-decoration: underline; text-underline-offset: 2px; word-break: break-word; }
+  .md code { font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--raised); padding: 1px 5px; border-radius: 5px; }
+  .md pre { background: var(--raised); padding: 10px 12px; border-radius: 10px; overflow-x: auto; margin: 0 0 10px; }
+  .md pre code { background: none; padding: 0; }
+  .md blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--line, #444); color: var(--muted); }
+  .md hr { border: 0; border-top: 1px solid var(--line, #444); margin: 12px 0; }
+  .md .table-wrap { overflow-x: auto; margin: 0 0 10px; }
+  .md table { border-collapse: collapse; font-size: 0.94em; } .md th, .md td { border: 1px solid var(--line, #444); padding: 5px 10px; text-align: left; vertical-align: top; } .md th { font-weight: 650; }
   .answer .who { font-size: 12px; color: var(--faint); display: block; margin-bottom: 2px; }
   .choices { display: flex; gap: 8px; margin-top: 10px; }
   .choices .yes { background: var(--accent); color: #fff; border-radius: 99px; padding: 7px 18px; }
@@ -299,6 +311,64 @@
 
   function cleanKid(text) { return text.replace(/\s*\(apr_[a-z0-9]+\)\s*$/i, ""); }
 
+  // Kid's replies as markdown, built as DOM nodes and never as HTML, so a reply can't run code.
+  // Links open only http and https.
+  function inline(text) {
+    var out = [], re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|__[^_\n]+__)|(\*[^*\s][^*\n]*\*|_[^_\s][^_\n]*_)|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g, last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) out.push(text.slice(last, m.index));
+      if (m[1]) out.push(el("code", { text: m[1].slice(1, -1) }));
+      else if (m[2]) out.push(el("strong", {}, inline(m[2].slice(2, -2))));
+      else if (m[3]) out.push(el("em", {}, inline(m[3].slice(1, -1))));
+      else if (m[4]) out.push(el("a", { href: m[5], target: "_blank", rel: "noopener noreferrer nofollow" }, inline(m[4])));
+      else if (m[6]) out.push(el("a", { href: m[6], target: "_blank", rel: "noopener noreferrer nofollow", text: m[6] }));
+      last = re.lastIndex;
+    }
+    if (last < text.length) out.push(text.slice(last));
+    return out;
+  }
+  function markdown(text) {
+    var lines = text.replace(/\r/g, "").split("\n"), root = el("div", { class: "md" }), i = 0;
+    var cells = function (row) { return row.trim().replace(/^\||\|$/g, "").split("|").map(function (c) { return c.trim(); }); };
+    while (i < lines.length) {
+      var line = lines[i];
+      if (/^\s*$/.test(line)) { i++; continue; }
+      if (/^```/.test(line)) {
+        var code = []; i++;
+        while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]);
+        i++; root.appendChild(el("pre", {}, [el("code", { text: code.join("\n") })])); continue;
+      }
+      var h = /^(#{1,4})\s+(.*)$/.exec(line);
+      if (h) { root.appendChild(el("h" + Math.min(h[1].length + 2, 6), {}, inline(h[2]))); i++; continue; }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { root.appendChild(el("hr")); i++; continue; }
+      if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        var head = cells(line), rows = []; i += 2;
+        while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
+        root.appendChild(el("div", { class: "table-wrap" }, [el("table", {}, [
+          el("thead", {}, [el("tr", {}, head.map(function (c) { return el("th", {}, inline(c)); }))]),
+          el("tbody", {}, rows.map(function (r) { return el("tr", {}, r.map(function (c) { return el("td", {}, inline(c)); })); }))
+        ])])); continue;
+      }
+      var bullet = /^\s*([-*•+]|\d+[.)])\s+/;
+      if (bullet.test(line)) {
+        var ordered = /^\s*\d/.test(line), list = el(ordered ? "ol" : "ul");
+        while (i < lines.length && bullet.test(lines[i]) && /^\s*\d/.test(lines[i]) === ordered) { list.appendChild(el("li", {}, inline(lines[i].replace(bullet, "")))); i++; }
+        root.appendChild(list); continue;
+      }
+      if (/^>\s?/.test(line)) {
+        var quote = [];
+        while (i < lines.length && /^>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^>\s?/, ""));
+        root.appendChild(el("blockquote", {}, inline(quote.join(" ")))); continue;
+      }
+      var para = [];
+      while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^(```|#{1,4}\s|>)/.test(lines[i]) && !bullet.test(lines[i]) && !/^\s*\|.*\|\s*$/.test(lines[i])) para.push(lines[i++]);
+      var p = el("p");
+      para.forEach(function (l, n) { if (n) p.appendChild(el("br")); inline(l).forEach(function (c) { p.appendChild(typeof c === "string" ? document.createTextNode(c) : c); }); });
+      root.appendChild(p);
+    }
+    return root;
+  }
+
   function drawThread(s) {
     approvalsOpen = {};
     s.approvals.forEach(function (a) { if (a.decision == null) approvalsOpen[a.id] = true; });
@@ -335,7 +405,7 @@
             el("button", { class: "yes", text: "Approve", onclick: function () { post("/v1/play/approvals/" + it.approvalId, { decision: "approved" }); } }),
             el("button", { class: "no", text: "Decline", onclick: function () { post("/v1/play/approvals/" + it.approvalId, { decision: "declined" }); } })
           ]);
-          nodes.push(el("div", { class: "answer" }, [cleanKid(it.text), choices]));
+          nodes.push(el("div", { class: "answer" }, [markdown(cleanKid(it.text)), choices]));
         }
       }
     });
@@ -423,6 +493,19 @@
   }
   document.getElementById("new").addEventListener("click", function () { post("/v1/play/new").then(loadPlay); });
 
+  // Where they are, roughly (decision 0028): asked once when Kid opens, sent to two decimals (about
+  // 1 km), and used for "near me", the weather and drives. Saying no changes nothing else.
+  var asked = false;
+  function shareLocation() {
+    asked = true;
+    if (!navigator.geolocation || !play) return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var r = function (n) { return Math.round(n * 100) / 100; };
+      post("/v1/play/location", { lat: r(pos.coords.latitude), lon: r(pos.coords.longitude) }).then(function (res) { return res.json(); }).then(function (b) {
+        if (b && b.near) document.getElementById("pill-text").textContent = document.getElementById("pill-text").textContent.replace(/ · 📍 near .*$/, "") + " · 📍 near " + b.near;
+      }).catch(function () {});
+    }, function () {}, { enableHighAccuracy: false, maximumAge: 10 * 60 * 1000, timeout: 15000 });
+  }
   function loadPlay() {
     return fetch("/v1/play").then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(function (p) {
       var changed = !play || play.owner !== p.owner || play.model !== p.model;
@@ -431,7 +514,8 @@
       document.getElementById("new").hidden = !!p.hosted;
       document.getElementById("model").textContent = p.model || "Choose a model";
       input.placeholder = p.model ? "Ask Kid anything" : "Choose a model to start";
-      document.getElementById("pill-text").textContent = p.services.length ? "real · " + p.services.join(", ") : "no services connected";
+      document.getElementById("pill-text").textContent = (p.services.length ? "real · " + p.services.join(", ") : "no services connected") + (p.near ? " · 📍 near " + p.near : "");
+      if (!asked) shareLocation();
       document.getElementById("pill").title = "Kid only gets tools for services that are really connected. Nothing here is a stand-in.";
       document.getElementById("provider").textContent = !p.model ? "" : ({ openrouter: "OpenRouter", anthropic: "Anthropic", chain: "with fallbacks" }[p.provider] || p.provider) + (p.keyFrom === "browser" ? " · your key" : "");
       if (changed) { seen = {}; openKeys = {}; }

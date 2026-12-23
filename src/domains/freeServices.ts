@@ -1,3 +1,4 @@
+import { COORDS } from "../core/place";
 import type { RatesService } from "./currency";
 import type { MapsService, Place, PlaceKind, Route } from "./maps";
 import type { DayForecast, Forecast, WeatherService } from "./weather";
@@ -28,11 +29,18 @@ type Geo = { results?: { name: string; latitude: number; longitude: number; coun
 
 export class OpenMeteoWeather implements WeatherService {
   async forecast(place: string, days: number): Promise<Forecast | undefined> {
+    const coords = COORDS.exec(place);
+    if (coords) return this.at(Number(coords[1]), Number(coords[2]), "where you are", days);
     const name = place.split(",")[0]!.trim();
     const geo = await getJson<Geo>(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=5&language=en`, "Open-Meteo");
     const country = place.split(",").slice(1).join(",").trim().toLowerCase();
     const hit = geo.results?.find((r) => !country || r.country?.toLowerCase().includes(country)) ?? geo.results?.[0];
     if (!hit) return undefined;
+    return this.at(hit.latitude, hit.longitude, [hit.name, hit.admin1, hit.country].filter(Boolean).join(", "), days);
+  }
+
+  private async at(latitude: number, longitude: number, label: string, days: number): Promise<Forecast> {
+    const hit = { latitude, longitude };
     const data = await getJson<{
       daily: { time: string[]; weather_code: number[]; temperature_2m_max: number[]; temperature_2m_min: number[]; precipitation_probability_max?: (number | null)[] };
     }>(
@@ -47,7 +55,7 @@ export class OpenMeteoWeather implements WeatherService {
       lowC: d.temperature_2m_min[i]!,
       rainChance: d.precipitation_probability_max?.[i] ?? null,
     }));
-    return { place: [hit.name, hit.admin1, hit.country].filter(Boolean).join(", "), days: out };
+    return { place: label, days: out };
   }
 }
 
@@ -92,7 +100,19 @@ export class OsmMaps implements MapsService {
    * box around the city named last: never anywhere in the country, where a "GRA Phase 2" in
    * another city would give a wrong route.
    */
+  /** A name for a spot on the map, such as "GRA Phase 2, Port Harcourt", for the turn note. */
+  async label(lat: number, lon: number): Promise<string> {
+    const wait = this.last + 1100 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    this.last = Date.now();
+    const hit = await getJson<{ address?: Record<string, string> }>(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat=${lat}&lon=${lon}`, "OpenStreetMap search");
+    const a = hit.address ?? {};
+    return [a.suburb ?? a.neighbourhood ?? a.quarter ?? a.village, a.city ?? a.town ?? a.county, a.country].filter(Boolean).join(", ");
+  }
+
   private async place(query: string): Promise<{ name: string; lat: string; lon: string } | undefined> {
+    const coords = COORDS.exec(query);
+    if (coords) return { name: "where you are", lat: coords[1]!, lon: coords[2]! };
     const short = (h: { display_name: string; lat: string; lon: string }) => ({ name: h.display_name.split(",").slice(0, 3).join(",").trim(), lat: h.lat, lon: h.lon });
     const whole = await this.search(`q=${encodeURIComponent(query)}`);
     if (whole) return short(whole);

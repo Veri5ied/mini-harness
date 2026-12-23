@@ -22,7 +22,7 @@ export interface WeatherService {
 const weather = (ctx: ToolContext) => serviceOf<WeatherService>(ctx, "weather");
 
 const input = z.strictObject({
-  place: z.string().min(2).max(100).describe("A town or city, with the country if it could be confused: \"Port Harcourt, Nigeria\""),
+  place: z.string().min(2).max(100).describe("A town or city, with the country if it could be confused: \"Port Harcourt, Nigeria\", or the person's coordinates from the turn note"),
   days: z.number().int().min(1).max(7).describe("How many days from today, 1 to 7"),
 });
 

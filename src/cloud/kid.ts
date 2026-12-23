@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { type Here, hereFrom } from "../core/place";
 import { isTimeZone } from "../core/time";
 import { systemClock } from "../core/util";
 import { packsFor } from "../domains";
@@ -51,9 +52,10 @@ const notConnected: WebService = {
 export class Kid extends DurableObject<Env> {
   private harness: Harness;
   private readonly model = new ModelSlot();
-  private services: { web: WebService } & Services;
+  private services: { web: WebService; maps: OsmMaps } & Services;
   private person = "";
   private timeZone: string;
+  private here: Here | undefined;
   private apiKey = "";
   /** Today's requests: counted in memory and saved every 50, so counting costs few writes. */
   private used = { day: "", n: 0 };
@@ -76,9 +78,11 @@ export class Kid extends DurableObject<Env> {
       services: this.services,
       clock: systemClock,
       timeZoneOf: () => this.timeZone,
+      hereOf: () => this.here,
     });
     ctx.blockConcurrencyWhile(async () => {
       this.timeZone = (await ctx.storage.get<string>("time_zone")) ?? this.timeZone;
+      this.here = await ctx.storage.get<Here>("here");
       this.person = (await ctx.storage.get<string>("person")) ?? "";
       const sealed = await ctx.storage.get<string>("openrouter_key");
       const modelId = await ctx.storage.get<string>("model");
@@ -125,6 +129,7 @@ export class Kid extends DurableObject<Env> {
         // The page may pick another model without pasting the key again.
         envOpenRouterKey: Boolean(this.apiKey),
         owner: person,
+        near: this.here?.label ?? null,
         suggestions: Object.entries(SUGGESTIONS)
           .map(([name, s]) => ({ name, label: s.label, text: s.text, shows: s.shows })),
       });
@@ -163,6 +168,16 @@ export class Kid extends DurableObject<Env> {
       await this.ctx.storage.put("model", id);
       this.use(key, id);
       return Response.json({ model: id });
+    }
+    if (url.pathname === "/v1/play/location" && request.method === "POST") {
+      const here = hereFrom(body.lat, body.lon, new Date());
+      if (!here) return Response.json({ error: "not a place" }, { status: 400 });
+      // Named again only when they have moved, so a page reload costs no map lookup.
+      const same = this.here && this.here.lat === here.lat && this.here.lon === here.lon;
+      const label = same ? this.here!.label : await this.services.maps.label(here.lat, here.lon).catch(() => "");
+      this.here = { ...here, label };
+      await this.ctx.storage.put("here", this.here);
+      return Response.json({ near: label });
     }
     if (url.pathname === "/v1/play/forget-key" && request.method === "POST") {
       await this.ctx.storage.delete(["openrouter_key", "model"]);

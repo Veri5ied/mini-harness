@@ -31,6 +31,7 @@ import { Harness } from "./harness";
 import { modelFromEnv } from "./model/choose";
 import { checkOpenRouterKey, listOpenRouterModels, type OpenRouterListing, OpenRouterModel } from "./model/openrouter";
 import { ModelSlot } from "./model/slot";
+import { type Here, hereFrom } from "./core/place";
 import { isTimeZone } from "./core/time";
 import { OpenExchangeRates, OpenMeteoWeather, OsmMaps } from "./domains/freeServices";
 import { HttpPageReader } from "./domains/httpPage";
@@ -85,6 +86,8 @@ const services = {
 };
 /** Each chat's time zone, from the browser it runs in. */
 const timeZones = new Map<string, string>();
+/** Where each chat's person is, roughly, from their browser (decision 0028). In memory only. */
+const places = new Map<string, Here>();
 const harness = new Harness({
   db: openDb(dbPath),
   model,
@@ -93,6 +96,7 @@ const harness = new Harness({
   clock: systemClock,
   log: () => {},
   timeZoneOf: (owner) => timeZones.get(owner) ?? process.env.DEFAULT_TIME_ZONE ?? "Africa/Lagos",
+  hereOf: (owner) => places.get(owner),
 });
 
 /** A random id per chat, so a chat started after a restart can never see an earlier one's memory. */
@@ -126,6 +130,7 @@ app.get("/v1/play", async () => ({
   services: [...(realWeb ? ["web search"] : []), "pages", "maps", "weather", "currency", "reminders", "lists", "calculator"],
   envOpenRouterKey: Boolean(process.env.OPENROUTER_API_KEY),
   owner: chat.owner,
+  near: places.get(chat.owner)?.label ?? null,
   suggestions: Object.entries(SUGGESTIONS).map(([name, s]) => ({ name, label: s.label, text: s.text, shows: s.shows })),
 }));
 
@@ -137,6 +142,14 @@ app.post<{ Body: { text?: string; suggestion?: string; timeZone?: string } }>("/
   if (!text) return reply.code(400).send({ error: "say something" });
   harness.receiveMessage({ ownerId: chat.owner, messageId: `m${Date.now()}`, text });
   return { sent: text };
+});
+
+app.post<{ Body: { lat?: number; lon?: number } }>("/v1/play/location", async (request, reply) => {
+  const here = hereFrom(request.body?.lat, request.body?.lon, new Date());
+  if (!here) return reply.code(400).send({ error: "not a place" });
+  const label = await services.maps.label(here.lat, here.lon).catch(() => "");
+  places.set(chat.owner, { ...here, label });
+  return { near: label };
 });
 
 app.post("/v1/play/new", async () => {
