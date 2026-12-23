@@ -1,23 +1,14 @@
 import type { DomainPack, Services } from "../tools/tool";
-import { FakeCalendar, calendarPack } from "./calendar";
-import { FakeDining, diningPack } from "./dining";
-import { FakeMessaging, messagingPack } from "./messaging";
-import { FakeWeb, type WebService, webPack } from "./web";
+import { calendarPack } from "./calendar";
+import { diningPack } from "./dining";
+import { messagingPack } from "./messaging";
+import { webPack } from "./web";
 
-/** Adding a domain is adding a pack here and its service below. The core does not change. */
-export const DEFAULT_PACKS: DomainPack[] = [messagingPack, diningPack, calendarPack, webPack];
+/** Every domain Kid knows. Adding one is adding its pack here; the core does not change. */
+export const ALL_PACKS: DomainPack[] = [messagingPack, diningPack, calendarPack, webPack];
 
-export interface FakeServices extends Services {
-  dining: FakeDining;
-  messaging: FakeMessaging;
-  calendar: FakeCalendar;
-  /** Fake in tests; the playground puts real search here when it has an OpenRouter key. */
-  web: WebService;
-}
-
-export const fakeServices = (): FakeServices => ({
-  dining: new FakeDining(),
-  messaging: new FakeMessaging(),
-  calendar: new FakeCalendar(),
-  web: new FakeWeb(),
-});
+/**
+ * The packs whose service is really connected (decision 0021). Kid gets no tool it cannot use for
+ * real: a domain with no service behind it is not offered at all.
+ */
+export const packsFor = (services: Services): DomainPack[] => ALL_PACKS.filter((pack) => services[pack.name] !== undefined);

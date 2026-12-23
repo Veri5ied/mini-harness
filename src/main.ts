@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { systemClock } from "./core/util";
-import { DEFAULT_PACKS, fakeServices } from "./domains";
+import { packsFor } from "./domains";
+import { OpenRouterWeb } from "./domains/openrouterWeb";
 import { Harness, type Sender } from "./harness";
 import { modelFromEnv } from "./model/choose";
 import { buildServer } from "./server";
@@ -28,12 +29,21 @@ const consoleSender: Sender = {
   },
 };
 
+/**
+ * Real services only (decision 0021). Each one is here when its credentials are set, and Kid gets
+ * its tools only then. Web search runs on OpenRouter; WEB_MODEL picks the model that reads the pages.
+ */
+const services = {
+  ...(env.OPENROUTER_API_KEY ? { web: new OpenRouterWeb({ apiKey: env.OPENROUTER_API_KEY, model: env.WEB_MODEL ?? "openai/gpt-4.1-mini" }) } : {}),
+};
+const packs = packsFor(services);
+console.log(`Kid's services: ${packs.map((p) => p.name).join(", ") || "none yet (set OPENROUTER_API_KEY for web search)"}`);
+
 const harness = new Harness({
   dbPath,
   model: modelFromEnv(env),
-  packs: DEFAULT_PACKS,
-  // Fake services so the harness runs end to end on a laptop; real adapters implement the same interfaces.
-  services: fakeServices(),
+  packs,
+  services,
   clock: systemClock,
   sender: consoleSender,
   log: (event) => console.log(JSON.stringify(event)),

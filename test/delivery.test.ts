@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PACKS, fakeServices } from "../src/domains";
+import { ALL_PACKS } from "../src/domains";
+import { fakeServices } from "./fakes";
 import { Harness, type Sender } from "../src/harness";
 import { ScriptedModel } from "../src/model/scripted";
 import type { OutboxMessage } from "../src/store/stores";
@@ -15,7 +16,7 @@ describe("delivering messages to people", () => {
         delivered.push(`${m.ownerId}:${m.text}`);
       },
     };
-    const harness = new Harness({ dbPath: ":memory:", model: new ScriptedModel(), packs: DEFAULT_PACKS, services: fakeServices(), clock: new FakeClock(), sender });
+    const harness = new Harness({ dbPath: ":memory:", model: new ScriptedModel(), packs: ALL_PACKS, services: fakeServices(), clock: new FakeClock(), sender });
     const tell = (key: string, ownerId: string, text: string) => harness.stores.outbox.enqueue({ key, ownerId, taskId: null, text });
     tell("1", "ada", "a1");
     tell("2", "bob", "b1");

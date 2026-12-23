@@ -10,7 +10,8 @@
  *
  * This spends real money. Each scenario's line reports its average tokens, cost and time per run.
  */
-import { DEFAULT_PACKS, type FakeServices, fakeServices } from "../src/domains";
+import { ALL_PACKS } from "../src/domains";
+import { type FakeServices, fakeServices } from "../test/fakes";
 import { Harness } from "../src/harness";
 import { modelFromEnv } from "../src/model/choose";
 import { ATTR } from "../src/trace/tracer";
@@ -222,7 +223,7 @@ async function once(scenario: Scenario, env: Record<string, string | undefined>)
   const harness = new Harness({
     dbPath: ":memory:",
     model: modelFromEnv(env, scenario.compactAt ? { compactAt: scenario.compactAt } : {}),
-    packs: DEFAULT_PACKS,
+    packs: ALL_PACKS,
     services,
     clock: { now: () => new Date() },
     ...(process.env.EVAL_DEBUG ? { log: (event: Record<string, unknown>) => console.error(JSON.stringify(event)) } : {}),

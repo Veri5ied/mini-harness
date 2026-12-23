@@ -72,27 +72,3 @@ const sendWhatsApp: Tool<z.infer<typeof sendInput>> = {
 };
 
 export const messagingPack: DomainPack = { name: "messaging", tools: [findContacts, sendWhatsApp] };
-
-export class FakeMessaging implements MessagingService {
-  readonly sent = new Map<string, { to: string; text: string; messageId: string; threadId: string }>();
-  private n = 0;
-
-  constructor(private contacts: Contact[] = [{ id: "per_tolu", name: "Tolu Ade", whatsapp: "+2348100000001" }]) {}
-
-  async findContacts(_ownerId: string, name: string) {
-    return this.contacts.filter((c) => c.name.toLowerCase().includes(name.toLowerCase()));
-  }
-
-  async send(input: { to: string; text: string; idempotencyKey: string }) {
-    const seen = this.sent.get(input.idempotencyKey);
-    if (seen) return { messageId: seen.messageId, threadId: seen.threadId };
-    const out = { ...input, messageId: `wamid.${++this.n}`, threadId: `wa:${input.to}` };
-    this.sent.set(input.idempotencyKey, out);
-    return { messageId: out.messageId, threadId: out.threadId };
-  }
-
-  async findSent(idempotencyKey: string) {
-    const seen = this.sent.get(idempotencyKey);
-    return seen && { messageId: seen.messageId, threadId: seen.threadId };
-  }
-}

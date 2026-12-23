@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Target } from "../core/types";
-import { DefiniteFailure, type DomainPack, type Tool, serviceOf, targetIn, unknownTarget } from "../tools/tool";
+import { type DomainPack, type Tool, serviceOf, targetIn, unknownTarget } from "../tools/tool";
 
 export interface Venue {
   id: string;
@@ -76,47 +76,3 @@ const reserve: Tool<z.infer<typeof reserveInput>> = {
 };
 
 export const diningPack: DomainPack = { name: "dining", tools: [venuesSearch, reserve] };
-
-export const SAMPLE_VENUES: Venue[] = [
-  { id: "ven_alara", name: "Nok by Alara", area: "Victoria Island", cuisine: "West African", whatsapp: "+2348000000001" },
-  { id: "ven_terra", name: "Terra Kulture", area: "Victoria Island", cuisine: "Nigerian", whatsapp: "+2348000000002" },
-  { id: "ven_yellow", name: "Yellow Chilli", area: "Lekki", cuisine: "Nigerian", whatsapp: "+2348000000004" },
-];
-
-/** Keeps its own dedupe on the idempotency key, as a real provider does. */
-export class FakeDining implements DiningService {
-  readonly reservations = new Map<string, { venueId: string; date: string; time: string; partySize: number; confirmation: string }>();
-  reserveCalls = 0;
-  /** Makes the next reservation succeed and then lose its answer, as a timeout would. */
-  loseNextAnswer = false;
-  /** While true, the service answers every booking with "unavailable": nothing is booked. */
-  down = false;
-  private n = 0;
-
-  constructor(private venues: Venue[] = SAMPLE_VENUES) {}
-
-  async search(query: { area: string; cuisine?: string }) {
-    const area = query.area.toLowerCase();
-    const cuisine = query.cuisine?.toLowerCase();
-    return this.venues.filter((v) => v.area.toLowerCase().includes(area) && (!cuisine || v.cuisine.toLowerCase().includes(cuisine)));
-  }
-
-  async reserve(input: { venueId: string; date: string; time: string; partySize: number; idempotencyKey: string }) {
-    this.reserveCalls++;
-    if (this.down) throw new DefiniteFailure("the booking service is unavailable right now, so nothing was booked");
-    const seen = this.reservations.get(input.idempotencyKey);
-    if (seen) return { confirmation: seen.confirmation };
-    const confirmation = `CONF-${String(++this.n).padStart(4, "0")}`;
-    this.reservations.set(input.idempotencyKey, { ...input, confirmation });
-    if (this.loseNextAnswer) {
-      this.loseNextAnswer = false;
-      throw new Error("timed out waiting for the booking service");
-    }
-    return { confirmation };
-  }
-
-  async findReservation(idempotencyKey: string) {
-    const seen = this.reservations.get(idempotencyKey);
-    return seen && { confirmation: seen.confirmation };
-  }
-}

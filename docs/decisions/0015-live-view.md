@@ -27,7 +27,7 @@ One page at `/ui`, served by the harness itself, polling one state endpoint.
 - **Operators only on a real server.** The state holds every owner's messages, so it needs the
   operator token, like the trace endpoint. Owner tokens get 403.
 - **Real calls only.** `npm run play` is a chat with Kid on a real model (Claude, or any model on
-  OpenRouter), against fake services. A scripted demo was tried first and dropped: people could
+  OpenRouter), against real services only (0021). A scripted demo was tried first and dropped: people could
   not tell it apart from the real thing, which is the opposite of what the view is for.
 - **Bring your own key.** The page has a model picker: paste an OpenRouter key and choose from the
   models that take tools and a JSON schema, which is what Kid needs. The key stays in the browser

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OpenRouterWeb } from "../src/domains/openrouterWeb";
-import type { FakeWeb } from "../src/domains/web";
+import type { FakeWeb } from "./fakes";
 import { call, say } from "../src/model/scripted";
 import { newTask, setup } from "./helpers";
 

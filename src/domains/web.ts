@@ -38,15 +38,3 @@ const search: Tool<z.infer<typeof searchInput>> = {
 export const webPack: DomainPack = { name: "web", tools: [search] };
 
 /** Answers every search from a fixed page, so tests and evals need no network. */
-export class FakeWeb implements WebService {
-  readonly queries: string[] = [];
-  results: WebResults = {
-    summary: "A fake search result: the real web is not used here.",
-    sources: [{ title: "Example page", url: "https://example.com", excerpt: "Nothing real." }],
-  };
-
-  async search(query: string): Promise<WebResults> {
-    this.queries.push(query);
-    return this.results;
-  }
-}

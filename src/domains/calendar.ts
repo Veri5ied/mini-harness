@@ -55,24 +55,3 @@ const createEvent: Tool<z.infer<typeof createInput>> = {
 };
 
 export const calendarPack: DomainPack = { name: "calendar", tools: [listEvents, createEvent] };
-
-export class FakeCalendar implements CalendarService {
-  readonly events = new Map<string, CalendarEvent & { ownerId: string }>();
-  private n = 0;
-
-  async list(ownerId: string, from: string, to: string) {
-    return [...this.events.values()].filter((e) => e.ownerId === ownerId && e.start < to && e.end > from);
-  }
-
-  async create(ownerId: string, input: { title: string; start: string; end: string; idempotencyKey: string }) {
-    const seen = this.events.get(input.idempotencyKey);
-    if (seen) return seen;
-    const event = { id: `evt_${++this.n}`, ownerId, title: input.title, start: input.start, end: input.end };
-    this.events.set(input.idempotencyKey, event);
-    return event;
-  }
-
-  async find(idempotencyKey: string) {
-    return this.events.get(idempotencyKey);
-  }
-}

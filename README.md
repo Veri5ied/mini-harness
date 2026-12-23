@@ -59,22 +59,23 @@ pick any of the models that can run Kid (they take tools and a JSON schema), wit
 a free filter. The key is saved in that browser only and sent only to the playground on your
 computer, which keeps it in memory to call OpenRouter and never logs or saves it.
 
-Then open http://localhost:3000/ui and talk to Kid. Every model call is a real one; the services
-are fakes, so nothing is booked or sent. It listens on 127.0.0.1 only.
+Then open http://localhost:3000/ui and talk to Kid. Every model call and every service is real.
+Kid only gets tools for services that are connected: today that is web search, with an OpenRouter
+key. It listens on 127.0.0.1 only.
 
 - **The chat** shows your messages, and under each one the steps Kid took: each model call with
   what it decided, each tool it used or prepared, and each check. Open a step to see the model,
   time, tokens, cost, the tool's input and what it returned. Approve or decline in the chat.
 - **Inside the harness**, always beside the chat: what it is doing right now, the turn runner,
   tasks with their checks and waits, the action ledger, timers counting down, and the raw trace.
-- **Things to try**: book a table, a lost answer, prompt injection, a vague request, a web
-  search, remember. With an OpenRouter key, web search is real (about $0.007 a search, on your
-  OpenRouter credits); everything else stays fake.
+- **Things to try**: a web search (about $0.007 a search, on your OpenRouter credits), a booking
+  Kid can't do yet, a vague request, remembering, a secret it refuses, and what it remembers.
 
 On the real server the same page is at `/ui`, and its data is for the operator only: open
 `/ui?token=<OPERATOR_TOKEN>`, and add `&owner=<id>` to follow one person.
 
-To run the server against Claude (it uses fake services, so nothing real is booked or sent):
+To run the server against Claude. It loads only the services whose credentials are set; with
+`OPENROUTER_API_KEY` it has web search (`WEB_MODEL` picks the model that reads the pages):
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -86,7 +87,7 @@ Each token acts for one owner, so the owner never comes from a request body.
 
 ```bash
 curl -X POST localhost:3000/v1/messages -H 'authorization: Bearer dev-token-for-ada-123' -H 'content-type: application/json' \
-  -d '{"messageId":"1","text":"Book a table for 2 on Victoria Island tomorrow at 7pm"}'
+  -d '{"messageId":"1","text":"Find me a good place to eat in Port Harcourt"}'
 ```
 
 Kid's messages print in the server log, and `GET /v1/messages` lists the caller's. Approve with
@@ -115,9 +116,12 @@ prompt injection and a compacted context; each line reports tokens, cost and tim
 
 ## Add a domain
 
-1. Write `src/domains/<name>.ts`: the service interface, its tools, and a fake for tests.
-2. Add the pack to `DEFAULT_PACKS` and its fake to `fakeServices()` in `src/domains/index.ts`.
-3. Each write tool declares `approval`, `external`, `produces`, `describe`, `guard` and `check`
+1. Write `src/domains/<name>.ts`: the service interface and its tools.
+2. Add the pack to `ALL_PACKS` in `src/domains/index.ts`, and a stand-in to `test/fakes.ts` for
+   tests and evals.
+3. Write the real adapter and put it in the server's services when its credentials are set. Kid
+   gets the domain's tools only then (decision 0021).
+4. Each write tool declares `approval`, `external`, `produces`, `describe`, `guard` and `check`
    (decision 0013). The core needs nothing else.
 
 ## Layout
@@ -145,5 +149,6 @@ docs/            decisions and research
 ## Not built yet
 
 - Postgres, for more than one process (only `src/store` changes).
-- Real service adapters (WhatsApp Cloud API, a booking API, a calendar API).
+- Real adapters for messaging, dining and calendar. Their tools exist and are tested against
+  stand-ins, but Kid isn't offered them until a real service is connected.
 - Payments: the person would confirm on the provider's own page, and Kid would trust only its webhook.

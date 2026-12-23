@@ -26,3 +26,4 @@ only through a new record that replaces it.
 | [0018](0018-rules-in-code.md) | Which rules can a weak model break? | Rules the person relies on live in code or the answer's shape |
 | [0019](0019-web-search.md) | How does Kid search the web? | A read tool on OpenRouter's search, pages fenced as untrusted |
 | [0020](0020-safety-and-memory.md) | What happens after a crisis message, and what may Kid remember? | Care with no tools until the person moves on; memory from their words only, decided in code |
+| [0021](0021-real-services-only.md) | Should the app run on fake services? | No: stand-ins live in tests; Kid gets a tool only when its real service is connected |

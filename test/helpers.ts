@@ -1,4 +1,5 @@
-import { DEFAULT_PACKS, type FakeServices, fakeServices } from "../src/domains";
+import { ALL_PACKS } from "../src/domains";
+import { type FakeServices, fakeServices } from "./fakes";
 import { Harness } from "../src/harness";
 import { ScriptedModel, json } from "../src/model/scripted";
 
@@ -17,7 +18,7 @@ export function setup() {
   const clock = new FakeClock();
   const model = new ScriptedModel();
   const services: FakeServices = fakeServices();
-  const harness = new Harness({ dbPath: ":memory:", model, packs: DEFAULT_PACKS, services, clock });
+  const harness = new Harness({ dbPath: ":memory:", model, packs: ALL_PACKS, services, clock });
   let n = 0;
   const send = (text: string) => harness.receiveMessage({ ownerId: OWNER, messageId: `m${++n}`, text });
   const said = () => harness.stores.outbox.forOwner(OWNER).map((m) => m.text);
