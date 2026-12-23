@@ -13,4 +13,8 @@ Vercel, Temporal); one writer per key with a queue (Restate, Inngest singleton).
 - One turn per task at a time, enforced by a **lease** in the database.
 - Kid tells the person what it waits for, once per wait.
 
+**Asking the person (added):** a question is a wait like any other. The core `ask_person` tool
+stops the turn, sends the question once, and waits up to three days; the person's next message
+about the task wakes it. Before this, a question ended the plan unfinished and the task failed.
+
 **Cost:** a task notices new input at the next tick (one second by default), not mid-turn.

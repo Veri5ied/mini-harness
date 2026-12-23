@@ -13,6 +13,7 @@ the model's text. At exit, code checks the facts:
 - met: done, and the model's last words go to the person
 - missed, while an approval is still open: wait for the answer
 - missed, and the person declined an action: cancelled, in the model's words
+- missed, and a service already said no to an action: failed, without another try
 - missed, and nothing other people can see was sent: one more try, once per task
 - otherwise: failed, and the person is told what is missing
 

@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { APPROVAL_TTL_MS, MAX_TOOL_RESULT_CHARS } from "../core/limits";
 import type { Action, Target, Task, Wait } from "../core/types";
 import { addMs, hashOf } from "../core/util";
-import type { Tool, ToolContext, ToolOutcome } from "../tools/tool";
+import { DefiniteFailure, type Tool, type ToolContext, type ToolOutcome } from "../tools/tool";
 import { ATTR } from "../trace/tracer";
 import type { Deps, TurnState } from "./runner";
 import { NOTES, WORDS } from "./words";
@@ -43,13 +43,14 @@ function apply(taskId: string, outcome: ToolOutcome, deps: Deps): void {
   deps.stores.tasks.update(task, { facts });
 }
 
-const waitOf = (outcome: ToolOutcome, deps: Deps): Wait | undefined =>
-  outcome.wait && {
-    kind: "external_reply",
-    for: outcome.wait.for,
-    subscription: outcome.wait.subscription,
-    giveUpAt: addMs(deps.clock.now(), outcome.wait.giveUpAfterMs).toISOString(),
-  };
+const waitOf = (outcome: ToolOutcome, deps: Deps, callId: string): Wait | undefined => {
+  const w = outcome.wait;
+  if (!w) return undefined;
+  const giveUpAt = addMs(deps.clock.now(), w.giveUpAfterMs).toISOString();
+  return w.kind === "person"
+    ? { kind: "person", for: w.for, question: w.question, askId: callId, giveUpAt }
+    : { kind: "external_reply", for: w.for, subscription: w.subscription, giveUpAt };
+};
 
 /** Runs one tool call the model made (decisions 0004, 0005, 0010). */
 export async function runUse(use: ToolUse, state: TurnState, deps: Deps): Promise<UseEffect> {
@@ -70,7 +71,8 @@ export async function runUse(use: ToolUse, state: TurnState, deps: Deps): Promis
       try {
         const outcome = await tool.run(parsed.data, contextFor(task, deps, use.id));
         apply(task.id, outcome, deps);
-        return { result: resultOf(use, outcome.content, outcome.isError) };
+        const wait = outcome.isError ? undefined : waitOf(outcome, deps, use.id);
+        return { result: resultOf(use, outcome.content, outcome.isError), ...(wait ? { wait } : {}) };
       } catch (error) {
         return { result: resultOf(use, `The tool failed: ${(error as Error).message}`, true) };
       }
@@ -142,7 +144,11 @@ export async function execute(
   let outcome: ToolOutcome;
   try {
     outcome = await tool.run(input, contextFor(task, deps, action.intentKey));
-  } catch {
+  } catch (error) {
+    if (error instanceof DefiniteFailure) {
+      ledger.move(submitted, "failed", { content: error.message });
+      return { content: `It didn't happen: ${error.message}`, isError: true, effect: {} };
+    }
     ledger.move(submitted, "unknown");
     return {
       content: "The call ended without an answer, so it may or may not have happened. Kid will check before anything else. Do not retry it.",
@@ -152,7 +158,7 @@ export async function execute(
   }
   ledger.move(submitted, outcome.isError ? "failed" : "confirmed", { ...outcome.result, content: outcome.content });
   if (!outcome.isError) apply(task.id, outcome, deps);
-  const wait = outcome.isError ? undefined : waitOf(outcome, deps);
+  const wait = outcome.isError ? undefined : waitOf(outcome, deps, action.intentKey);
   return { content: outcome.content, isError: outcome.isError ?? false, effect: wait ? { wait } : {} };
 }
 

@@ -39,7 +39,9 @@ async function loop(state: TurnState, deps: Deps): Promise<LoopStop> {
         [ATTR.inputTokens]: out.usage.inputTokens,
         [ATTR.outputTokens]: out.usage.outputTokens,
         [ATTR.cacheReadTokens]: out.usage.cacheReadTokens,
+        [ATTR.cacheWriteTokens]: out.usage.cacheWriteTokens,
         [ATTR.finishReason]: [out.stopReason],
+        "harness.compactions": out.usage.compactions,
       });
       return out;
     });
@@ -51,7 +53,9 @@ async function loop(state: TurnState, deps: Deps): Promise<LoopStop> {
     switch (response.stopReason) {
       case "end_turn":
         return { kind: "plan_finished", text: textOf(response.content) };
+      // Only seen with pause_after_compaction, which we leave off; carrying on is right either way.
       case "pause_turn":
+      case "compaction":
         continue;
       case "tool_use": {
         const uses = response.content.filter((b): b is ToolUse => b.type === "tool_use");

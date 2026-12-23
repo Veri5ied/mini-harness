@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { call, say } from "../src/model/scripted";
+import { call, json, say } from "../src/model/scripted";
 import { HOUR, newTask, setup } from "./helpers";
 
 const search = call({ name: "dining_search_venues", input: { area: "Victoria Island", cuisine: "" } });
@@ -96,5 +96,50 @@ describe("booking a table", () => {
     expect(t.onlyTask().state).toBe("cancelled");
     expect(t.said().at(-1)).toBe("Okay, I won't book it.");
     expect(t.services.dining.reserveCalls).toBe(0);
+  });
+});
+
+describe("a service that says no", () => {
+  it("fails the action at once, without a check or a wait, and nothing is booked", async () => {
+    const t = setup();
+    t.model.triage(newTask("Dinner", ["booking_confirmation"])).agent(search, reserve, say("The booking service is down, so I couldn't book."));
+    t.send("Book dinner");
+    await t.harness.settle();
+    t.services.dining.down = true;
+    t.approve();
+    await t.harness.settle();
+    const [action] = t.harness.stores.ledger.forTask(t.onlyTask().id);
+    expect(action!.state).toBe("failed");
+    expect(JSON.stringify(t.model.requests.at(-1)?.messages)).toContain("It didn't happen: the booking service is unavailable");
+    expect(t.services.dining.reservations.size).toBe(0);
+    expect(t.onlyTask()).toMatchObject({ state: "failed", sendBacks: 0 });
+    expect(t.model.left("agent")).toBe(0);
+    expect(t.harness.stores.conversation.events(t.onlyTask().id).some((e) => e.type === "turn_crashed")).toBe(false);
+    expect(t.said().slice(1)).toEqual([
+      "That didn't go through: book a table for 2 at Nok by Alara on 2026-12-24 at 19:00.",
+      `I couldn't finish "Dinner": still no booking_confirmation.`,
+    ]);
+  });
+});
+
+describe("a change of mind before approving", () => {
+  it("withdraws the old request, books the new one, and a late yes to the old one does nothing", async () => {
+    const t = setup();
+    const reserveFor = (party_size: number) => call({ name: "dining_reserve", input: { venue_id: "ven_alara", date: "2026-12-24", time: "19:00", party_size } });
+    t.model.triage(newTask("Dinner", ["booking_confirmation"])).agent(search, reserveFor(2));
+    t.send("Book dinner for 2");
+    await t.harness.settle();
+    const oldId = t.pendingApproval();
+
+    t.model.triage(json({ decision: "existing_task", task_id: t.onlyTask().id, title: "", checks: [], reply: "" })).agent(reserveFor(4), say("Booked for four."));
+    t.send("Make it 4");
+    await t.harness.settle();
+    expect(t.said()).toContain("Ignore my earlier request to book a table for 2 at Nok by Alara on 2026-12-24 at 19:00. I've replaced it.");
+    expect(t.harness.decideApproval({ ownerId: "usr_ada", approvalId: oldId, decision: "approved" })).toMatchObject({ added: false });
+
+    t.approve();
+    await t.harness.settle();
+    expect([...t.services.dining.reservations.values()].map((r) => r.partySize)).toEqual([4]);
+    expect(t.onlyTask().state).toBe("done");
   });
 });

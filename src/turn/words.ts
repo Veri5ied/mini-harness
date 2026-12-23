@@ -4,6 +4,7 @@ export const WORDS = {
   approvedDone: (summary: string) => `Done: ${summary}.`,
   approvedFailed: (summary: string) => `That didn't go through: ${summary}.`,
   approvalExpired: (summary: string) => `Your approval ran out before I could use it: ${summary}.`,
+  withdrawn: (summary: string) => `Ignore my earlier request to ${summary}. I've replaced it.`,
   waitingFor: (what: string) => `Waiting for ${what}.`,
   checking: () => "I'm checking whether the last step went through before I do anything else.",
   longer: () => "This is taking longer than usual. I'll carry on in a moment.",

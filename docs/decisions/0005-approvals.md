@@ -16,4 +16,9 @@ state isn't authenticated and approvals must be consumed atomically.
   Payments are not in this repo: the person would confirm them on the payment provider's own
   page, and Kid would trust only the provider's webhook.
 
+**A change of mind (added):** when Kid asks for new approvals, any older one on the same task the
+person hasn't answered is withdrawn: marked answered, its action parked, and the person told to
+ignore it. Otherwise the task would wait for an answer to a request Kid no longer means, and a
+late yes to the old request could still book it.
+
 **Cost:** one more round trip with the person for each write.

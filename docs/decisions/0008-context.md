@@ -15,4 +15,16 @@ also check that earlier history was not edited.
 - The ledger, approvals and waits live in tables, not in the conversation, so compaction can never
   lose them.
 
-**Cost:** long tasks grow their context. Server-side compaction is the next step when we need it.
+- **Compaction (added):** agent calls compact on the server once input reaches 150,000 tokens
+  (`compact_20260112`). We send our own summary instructions: keep the person's details, the ids
+  tools returned, what is waiting and what is left, and call no tools (with tools defined, the
+  model otherwise sometimes calls one instead of summarizing). The `compaction` block is saved and
+  sent back like any other; the API ignores what comes before it, so we still send every message
+  and our history stays append-only. Token counts add up `usage.iterations`, because the
+  top-level counts leave out the summary step. The summary is never shown to the person.
+- A second cache breakpoint on the system prompt keeps it cached when a compaction rewrites what
+  follows.
+
+**Cost:** a compaction is an extra model call, and the summary loses thinking from before it. The
+ledger, facts and turn note hold the real state, so what a summary can lose is reasoning, not
+facts. Eval 12 checks that a detail buried in 55,000 tokens survives one.

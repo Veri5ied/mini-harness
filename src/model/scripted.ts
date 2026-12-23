@@ -40,7 +40,7 @@ const response = (stopReason: string, content: ContentBlock[]): ModelResponse =>
   stopReason,
   content,
   model: "scripted",
-  usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0 },
+  usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, compactions: 0 },
 });
 
 let calls = 0;
@@ -57,3 +57,10 @@ export const call = (...uses: { name: string; input: Record<string, unknown> }[]
 export const json = (value: Record<string, unknown>): ModelResponse => say(JSON.stringify(value));
 
 export const refuse = (): ModelResponse => response("refusal", []);
+
+/** A reply whose request crossed the compaction threshold: the summary block comes first. */
+export const compactedThen = (summary: string, then: ModelResponse): ModelResponse => ({
+  ...then,
+  content: [{ type: "compaction", content: summary } as unknown as ContentBlock, ...then.content],
+  usage: { ...then.usage, compactions: 1 },
+});

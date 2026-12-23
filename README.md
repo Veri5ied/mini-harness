@@ -30,6 +30,8 @@ message / reply / approval / timer
 | "Done" is checked in code | facts from tools against the task's checks | 0007 |
 | Outside text can't steer Kid | untrusted wrapping; targets come only from tools | 0010 |
 | The person is told once, in order | an outbox with a stable key per message; one failed channel holds back no one else | 0004 |
+| A long task keeps going | server-side compaction past 150k tokens, history still append-only | 0008 |
+| Kid asks instead of guessing | `ask_person` is a wait the person's answer wakes | 0006 |
 | Each caller acts only as themself | one token per owner; the body can't name another | 0011 |
 
 ## Run it
@@ -71,7 +73,9 @@ EVAL_CONFIRM=1 K=3 npm run eval
 ```
 
 These call the real model and cost money. Each scenario runs K times and passes only if every run
-passes (pass^k).
+passes (pass^k). `SCENARIO=<n>` runs one. The 12 scenarios cover the happy paths, an unclear
+request, answering Kid's question, a change of mind, a decline, a service that is down, memory,
+prompt injection and a compacted context; each line reports tokens, cost and time per run.
 
 ## Add a domain
 
@@ -102,6 +106,5 @@ docs/            decisions and research
 ## Not built yet
 
 - Postgres, for more than one process (only `src/store` changes).
-- Server-side compaction for very long tasks.
 - Real service adapters (WhatsApp Cloud API, a booking API, a calendar API).
 - Payments: the person would confirm on the provider's own page, and Kid would trust only its webhook.

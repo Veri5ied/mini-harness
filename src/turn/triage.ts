@@ -34,7 +34,7 @@ export function triageStep(tools: ToolRegistry): LoopStep {
         messages: [{ role: "user", content: `Open tasks:\n${listed}\n\nNew message from the person:\n${text}` }],
       });
       state.budget.modelCalls++;
-      span.set({ [ATTR.inputTokens]: response.usage.inputTokens, [ATTR.outputTokens]: response.usage.outputTokens });
+      span.set({ [ATTR.inputTokens]: response.usage.inputTokens, [ATTR.outputTokens]: response.usage.outputTokens, [ATTR.cacheReadTokens]: response.usage.cacheReadTokens, [ATTR.cacheWriteTokens]: response.usage.cacheWriteTokens });
       return parseDecision(schema, textOf(response.content), response.stopReason);
     });
 

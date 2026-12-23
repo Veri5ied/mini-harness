@@ -8,6 +8,10 @@ export const MAX_TURN_MS = 5 * 60_000;
 
 export const APPROVAL_TTL_MS = 24 * 60 * 60_000;
 export const EXTERNAL_REPLY_GIVE_UP_MS = 24 * 60 * 60_000;
+/** How long a question to the person stays open. */
+export const PERSON_GIVE_UP_MS = 3 * 24 * 60 * 60_000;
+/** Agent requests compact their history once input reaches this many tokens (the API minimum is 50,000). */
+export const COMPACT_AT_TOKENS = 150_000;
 export const RECONCILE_AFTER_MS = 60_000;
 export const CONTINUE_AFTER_MS = 30_000;
 

@@ -6,7 +6,7 @@ export type ToolSpec = Anthropic.Beta.Messages.BetaTool;
 
 export type TaskState = "active" | "waiting" | "done" | "failed" | "cancelled";
 
-export type WaitKind = "approval" | "external_reply" | "reconcile" | "continue";
+export type WaitKind = "approval" | "external_reply" | "person" | "reconcile" | "continue";
 
 /** Someone or something outside Kid that a tool found, and that Kid may then act on (decision 0010). */
 export interface Target {
@@ -23,6 +23,9 @@ export interface Wait {
   for: string;
   giveUpAt: string;
   approvalId?: string;
+  /** For a question to the person: the tool call that asked it, and the question itself. */
+  askId?: string;
+  question?: string;
   /** For an external reply: the channel and the conversation it will arrive on. */
   subscription?: { source: string; threadId: string };
 }
@@ -86,7 +89,8 @@ export interface Approval {
   argsHash: string;
   summary: string;
   expiresAt: string;
-  decision: "approved" | "declined" | null;
+  /** "withdrawn": Kid replaced the request before the person answered it. */
+  decision: "approved" | "declined" | "withdrawn" | null;
   consumedAt: string | null;
 }
 

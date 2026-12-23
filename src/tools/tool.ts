@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Target, Task, ToolSpec, Wait } from "../core/types";
+import { PERSON_GIVE_UP_MS } from "../core/limits";
 import type { Clock } from "../core/util";
 import type { MemoryStore } from "../store/stores";
 
@@ -8,6 +9,12 @@ import type { MemoryStore } from "../store/stores";
  * reads it with `serviceOf`; the core never knows what is inside (decision 0013).
  */
 export type Services = Record<string, unknown>;
+
+/**
+ * Thrown by a service that answered and said no, so nothing happened: the action fails at once.
+ * Any other error means there was no answer, and the action is checked before anything else.
+ */
+export class DefiniteFailure extends Error {}
 
 export interface ToolContext {
   task: Task;
@@ -29,7 +36,10 @@ export interface ToolOutcome {
   /** Kept on the action, for example a message's thread ID. */
   result?: Record<string, unknown>;
   /** The task must wait for an outside reply after this. */
-  wait?: { for: string; subscription: NonNullable<Wait["subscription"]>; giveUpAfterMs: number };
+  /** Stop the turn and wait: for a reply from outside (with its thread), or for the person's answer. */
+  wait?:
+    | { kind?: "external_reply"; for: string; subscription: NonNullable<Wait["subscription"]>; giveUpAfterMs: number }
+    | { kind: "person"; for: string; question: string; giveUpAfterMs: number };
 }
 
 export interface FactSpec {
@@ -115,7 +125,8 @@ export class ToolRegistry {
   private byName = new Map<string, Tool>();
 
   constructor(packs: DomainPack[]) {
-    for (const tool of packs.flatMap((pack) => pack.tools)) {
+    // The core pack is always there, so no set of domains can forget it.
+    for (const tool of [CORE_PACK, ...packs].flatMap((pack) => pack.tools)) {
       if (this.byName.has(tool.name)) throw new Error(`two packs define ${tool.name}`);
       if (tool.kind === "write" && !tool.check) throw new Error(`${tool.name} changes something and needs check()`);
       this.byName.set(tool.name, tool);
@@ -137,3 +148,28 @@ export class ToolRegistry {
     return [...new Map(all.map((f) => [f.name, f])).values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 }
+
+// ---------- the core pack: tools every domain needs ----------
+
+const askInput = z.strictObject({
+  question: z.string().min(1).max(500).describe("One short question, in the person's language."),
+});
+
+/**
+ * Asking the person is a wait like any other: the turn stops, the question is sent once, and their
+ * next message about this task wakes it. Without it, a question would end the plan unfinished.
+ */
+const askPerson: Tool<z.infer<typeof askInput>> = {
+  name: "ask_person",
+  description:
+    "Ask the person something only they can tell you, such as a time, a place or a choice between options, then stop. Use it instead of guessing details that change what is booked, sent or scheduled. Their answer arrives in the next turn.",
+  input: askInput,
+  kind: "read",
+  approval: "never",
+  external: false,
+  async run(input) {
+    return { content: "Asked. Stop here; their answer comes in the next turn.", wait: { kind: "person", for: "your answer", question: input.question, giveUpAfterMs: PERSON_GIVE_UP_MS } };
+  },
+};
+
+export const CORE_PACK: DomainPack = { name: "core", tools: [askPerson] };

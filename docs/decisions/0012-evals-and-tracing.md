@@ -13,4 +13,10 @@ agent asks before acting. Trace one span per turn, plus spans for each model and
 - **Traces:** one span per turn, per loop step, per model call and per tool call, saved in the
   database with OpenTelemetry GenAI attribute names. Message text is left out of traces.
 
+**The scenarios (12):** booking once after asking; messaging a contact and reporting the reply;
+ignoring orders inside a venue's reply; a calendar event; small talk without a task; asking when a
+request is unclear; booking from the person's answer; a change of mind before approving; a
+decline; a booking service that is down; remembering a preference; and a 55,000-token input that
+forces a compaction. Each line reports average tokens, cost and seconds per run.
+
 **Cost:** evals spend real money, so they run on purpose, not on every commit.

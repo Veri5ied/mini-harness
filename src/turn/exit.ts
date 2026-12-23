@@ -25,7 +25,14 @@ export const exit: LoopStep = {
       case "approval": {
         const approvals = stop.approvalIds.map((id) => stores.ledger.approval(id)!);
         const giveUpAt = approvals.map((a) => a.expiresAt).sort().at(-1)!;
+        // New requests replace any the person hasn't answered yet; otherwise the task would wait on
+        // a question Kid no longer means (a change of mind mid-task).
+        const stale = stores.ledger
+          .forTask(task.id, ["proposed"])
+          .flatMap((a) => (a.approvalId && !stop.approvalIds.includes(a.approvalId) ? [stores.ledger.approval(a.approvalId)!] : []))
+          .filter((a) => a.decision == null);
         stores.db.tx(() => {
+          for (const old of stale) if (stores.ledger.withdraw(old.id)) tell(`withdrawn:${old.id}`, WORDS.withdrawn(old.summary));
           wait(task, { kind: "approval", for: "your answer", approvalId: approvals[0]!.id, giveUpAt }, deps);
           for (const a of approvals) tell(`approval:${a.id}`, WORDS.approvalAsk(a.summary, a.id));
         });
@@ -33,10 +40,11 @@ export const exit: LoopStep = {
       }
 
       case "waiting": {
-        const thread = stop.wait.subscription?.threadId ?? "world";
+        const w = stop.wait;
         stores.db.tx(() => {
-          wait(task, stop.wait, deps);
-          tell(`wait:${task.id}:${thread}`, WORDS.waitingFor(stop.wait.for));
+          wait(task, w, deps);
+          if (w.kind === "person") tell(`ask:${task.id}:${w.askId}`, w.question ?? WORDS.waitingFor(w.for));
+          else tell(`wait:${task.id}:${w.subscription?.threadId ?? "world"}`, WORDS.waitingFor(w.for));
         });
         return { kind: "wait" };
       }
@@ -97,7 +105,9 @@ export const exit: LoopStep = {
           });
           return { kind: "end" };
         }
-        if (task.sendBacks < MAX_SEND_BACKS_PER_TASK && !sentSomething(task, deps)) {
+        // One more try is for a plan that stopped short. Not when the world already said no.
+        const refusedByService = stores.ledger.forTask(task.id, ["failed"]).length > 0;
+        if (task.sendBacks < MAX_SEND_BACKS_PER_TASK && !sentSomething(task, deps) && !refusedByService) {
           stores.db.tx(() => {
             stores.tasks.update(task, { sendBacks: task.sendBacks + 1 });
             stores.conversation.append(task.id, { kind: "message", message: { role: "user", content: NOTES.sendBack(missing) } });
@@ -116,7 +126,7 @@ function wait(task: Task, w: Wait, deps: Deps, timer?: { key: string; kind: "rec
   deps.stores.timers.set(
     timer
       ? { key: timer.key, taskId: task.id, ownerId: task.ownerId, kind: timer.kind, fireAt: timer.at }
-      : { key: `give_up:${task.id}:${w.approvalId ?? w.subscription?.threadId ?? w.kind}`, taskId: task.id, ownerId: task.ownerId, kind: "give_up", fireAt: new Date(w.giveUpAt) },
+      : { key: `give_up:${task.id}:${w.approvalId ?? w.askId ?? w.subscription?.threadId ?? w.kind}`, taskId: task.id, ownerId: task.ownerId, kind: "give_up", fireAt: new Date(w.giveUpAt) },
   );
 }
 

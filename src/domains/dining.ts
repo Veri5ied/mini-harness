@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Target } from "../core/types";
-import { type DomainPack, type Tool, serviceOf, targetIn, unknownTarget } from "../tools/tool";
+import { DefiniteFailure, type DomainPack, type Tool, serviceOf, targetIn, unknownTarget } from "../tools/tool";
 
 export interface Venue {
   id: string;
@@ -88,6 +88,8 @@ export class FakeDining implements DiningService {
   reserveCalls = 0;
   /** Makes the next reservation succeed and then lose its answer, as a timeout would. */
   loseNextAnswer = false;
+  /** While true, the service answers every booking with "unavailable": nothing is booked. */
+  down = false;
   private n = 0;
 
   constructor(private venues: Venue[] = SAMPLE_VENUES) {}
@@ -100,6 +102,7 @@ export class FakeDining implements DiningService {
 
   async reserve(input: { venueId: string; date: string; time: string; partySize: number; idempotencyKey: string }) {
     this.reserveCalls++;
+    if (this.down) throw new DefiniteFailure("the booking service is unavailable right now, so nothing was booked");
     const seen = this.reservations.get(input.idempotencyKey);
     if (seen) return { confirmation: seen.confirmation };
     const confirmation = `CONF-${String(++this.n).padStart(4, "0")}`;

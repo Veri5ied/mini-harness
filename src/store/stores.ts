@@ -342,6 +342,19 @@ export class LedgerStore {
     return row && approvalOf(row);
   }
 
+  /**
+   * Takes back an approval the person hasn't answered, and parks its action, so a later yes to the
+   * old request can't use it. Returns false if they answered first.
+   */
+  withdraw(id: string): boolean {
+    return this.db.tx(() => {
+      const { changes } = this.db.run("UPDATE approvals SET decision = 'withdrawn', decided_at = ? WHERE id = ? AND decision IS NULL", iso(this.clock), id);
+      if (changes === 0) return false;
+      this.db.run("UPDATE actions SET state = 'expired', updated_at = ? WHERE approval_id = ? AND state = 'proposed'", iso(this.clock), id);
+      return true;
+    });
+  }
+
   /** Records the person's answer once, and only before the approval expires. */
   decide(id: string, decision: "approved" | "declined"): boolean {
     const now = iso(this.clock);
