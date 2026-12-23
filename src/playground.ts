@@ -7,26 +7,34 @@
  *   MODELS=anthropic:claude-opus-5-6,openrouter:z-ai/glm-5.3:free npm run play
  *                                         a chain: when one can't be reached, the next answers
  *
+ *   npm run play                          with no key set: paste an OpenRouter key in the page
+ *
  * Then open http://localhost:3000/ui. It listens on 127.0.0.1 only: the page needs no token, so it
  * must never face a network.
+ *
+ * A key pasted in the page is kept in that browser and sent only here, with each model choice. The
+ * playground holds it in memory to call OpenRouter, and never logs or saves it.
  */
 import { systemClock } from "./core/util";
 import { DEFAULT_PACKS, type FakeServices, fakeServices } from "./domains";
 import { Harness } from "./harness";
 import { modelFromEnv } from "./model/choose";
-import type { ModelPort } from "./model/model";
+import { checkOpenRouterKey, listOpenRouterModels, type OpenRouterListing, OpenRouterModel } from "./model/openrouter";
+import { ModelSlot } from "./model/slot";
 import { buildServer } from "./server";
 
 const port = Number(process.env.PORT ?? 3000);
 
-let model: ModelPort;
+/** The model from the environment if there is one; otherwise the page picks it. */
+const model = new ModelSlot();
+let provider = process.env.MODELS ? "chain" : (process.env.PROVIDER ?? "anthropic");
+/** Where the model's key came from: the environment, or the browser (bring your own key). */
+let keyFrom: "env" | "browser" | "none" = "env";
 try {
-  model = modelFromEnv();
-} catch (error) {
-  console.error(`Can't start: ${(error as Error).message}`);
-  console.error("Claude:     ant auth login   (or set ANTHROPIC_API_KEY), then npm run play");
-  console.error("OpenRouter: set OPENROUTER_API_KEY, then PROVIDER=openrouter npm run play");
-  process.exit(1);
+  model.set(modelFromEnv());
+} catch {
+  keyFrom = "none";
+  provider = "openrouter";
 }
 
 
@@ -69,8 +77,10 @@ let chat = { owner: `you_${++chats}`, venueSays: undefined as string | undefined
 const app = buildServer(harness, { owners: {}, ui: "public" });
 
 app.get("/v1/play", async () => ({
-  model: model.name,
-  provider: process.env.MODELS ? "chain" : (process.env.PROVIDER ?? "anthropic"),
+  model: model.ready ? model.name : null,
+  provider,
+  keyFrom,
+  envOpenRouterKey: Boolean(process.env.OPENROUTER_API_KEY),
   owner: chat.owner,
   suggestions: Object.entries(SUGGESTIONS).map(([name, s]) => ({ name, label: s.label, text: s.text, shows: s.shows })),
 }));
@@ -98,6 +108,32 @@ app.post<{ Params: { id: string }; Body: { decision: "approved" | "declined" } }
   harness.decideApproval({ ownerId: chat.owner, approvalId: request.params.id, decision: request.body.decision }),
 );
 
+/** OpenRouter's list changes rarely; fetch it at most every ten minutes. */
+let listing: { at: number; models: OpenRouterListing[] } | undefined;
+app.get("/v1/play/models", async (_request, reply) => {
+  try {
+    if (!listing || Date.now() - listing.at > 10 * 60_000) listing = { at: Date.now(), models: await listOpenRouterModels() };
+    return { models: listing.models };
+  } catch (error) {
+    return reply.code(502).send({ error: (error as Error).message });
+  }
+});
+
+/** Pick a model on OpenRouter. The key comes with the choice, or from OPENROUTER_API_KEY. */
+app.post<{ Body: { model?: string; apiKey?: string } }>("/v1/play/model", async (request, reply) => {
+  const id = String(request.body?.model ?? "").trim();
+  const pasted = String(request.body?.apiKey ?? "").trim();
+  const apiKey = pasted || process.env.OPENROUTER_API_KEY;
+  if (!id) return reply.code(400).send({ error: "pick a model" });
+  if (!apiKey) return reply.code(400).send({ error: "paste your OpenRouter key first" });
+  const check = await checkOpenRouterKey(apiKey).catch((error: Error) => ({ ok: false as const, reason: `can't reach OpenRouter: ${error.message}` }));
+  if (!check.ok) return reply.code(400).send({ error: check.reason });
+  model.set(new OpenRouterModel({ model: id, apiKey }));
+  provider = "openrouter";
+  keyFrom = pasted ? "browser" : "env";
+  return { model: model.name };
+});
+
 /** The harness's clock: fire timers, run turns, and let fake venues answer what Kid sent them. */
 setInterval(() => {
   for (const sent of services.messaging.sent.values()) {
@@ -111,4 +147,4 @@ setInterval(() => {
 }, 250);
 
 await app.listen({ port, host: "127.0.0.1" });
-console.log(`Kid is running on ${model.name}: open http://localhost:${port}/ui`);
+console.log(model.ready ? `Kid is running on ${model.name}: open http://localhost:${port}/ui` : `Open http://localhost:${port}/ui, paste your OpenRouter key and pick a model`);

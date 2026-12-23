@@ -79,3 +79,65 @@ describe("the OpenRouter model's stop reason", () => {
     expect((await model.complete(ask)).stopReason).toBe("end_turn");
   });
 });
+
+describe("bring your own key", () => {
+  it("lists only the OpenRouter models that take tools and a JSON schema, with prices per million tokens", async () => {
+    const { listOpenRouterModels } = await import("../src/model/openrouter");
+    const data = [
+      { id: "b/tools-and-json", name: "B", context_length: 128000, pricing: { prompt: "0.000002", completion: "0.00001" }, supported_parameters: ["tools", "response_format"] },
+      { id: "a/free:free", name: "A", pricing: { prompt: "0", completion: "0" }, supported_parameters: ["tools", "structured_outputs"] },
+      { id: "c/no-tools", name: "C", supported_parameters: ["response_format"] },
+      { id: "d/no-json", name: "D", supported_parameters: ["tools"] },
+    ];
+    const fn = (async () => new Response(JSON.stringify({ data }))) as unknown as typeof fetch;
+    expect(await listOpenRouterModels(fn)).toEqual([
+      { id: "a/free:free", name: "A", free: true, inputPerM: 0, outputPerM: 0, context: 0 },
+      { id: "b/tools-and-json", name: "B", free: false, inputPerM: 2, outputPerM: 10, context: 128000 },
+    ]);
+  });
+
+  it("says plainly when OpenRouter rejects a pasted key", async () => {
+    const { checkOpenRouterKey } = await import("../src/model/openrouter");
+    const seen: string[] = [];
+    const fn = (async (_url: string, init: RequestInit) => {
+      seen.push(String((init.headers as Record<string, string>).authorization));
+      return new Response("{}", { status: 401 });
+    }) as unknown as typeof fetch;
+    expect(await checkOpenRouterKey("sk-or-wrong", fn)).toEqual({ ok: false, reason: "OpenRouter doesn't accept this key" });
+    expect(seen).toEqual(["Bearer sk-or-wrong"]);
+  });
+});
+
+describe("the OpenRouter model when the provider is busy", () => {
+  const ask = { purpose: "agent" as const, system: "s", messages: [{ role: "user" as const, content: "hi" }] };
+  const ok = { choices: [{ message: { content: "Hi." }, finish_reason: "stop" }] };
+
+  it("waits as long as Retry-After asks and sends the call again", async () => {
+    const waits: number[] = [];
+    let calls = 0;
+    const fn = (async () => {
+      calls++;
+      return calls === 1 ? new Response(JSON.stringify({ error: { code: 429, message: "rate limited" } }), { status: 429, headers: { "retry-after": "3" } }) : new Response(JSON.stringify(ok));
+    }) as unknown as typeof fetch;
+    const model = new OpenRouterModel({ apiKey: "k", fetch: fn, sleep: async (ms) => void waits.push(ms) });
+    expect((await model.complete(ask)).content).toEqual([{ type: "text", text: "Hi.", citations: null }]);
+    expect(waits).toEqual([3000]);
+  });
+
+  it("gives up after two retries, and never retries an error that won't change", async () => {
+    let calls = 0;
+    const busy = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: { code: 503, message: "busy" } }), { status: 503 });
+    }) as unknown as typeof fetch;
+    await expect(new OpenRouterModel({ apiKey: "k", fetch: busy, sleep: async () => {} }).complete(ask)).rejects.toThrow("OpenRouter 503: busy");
+    expect(calls).toBe(3);
+    calls = 0;
+    const broke = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: { code: 402, message: "no credits" } }), { status: 402 });
+    }) as unknown as typeof fetch;
+    await expect(new OpenRouterModel({ apiKey: "k", fetch: broke, sleep: async () => {} }).complete(ask)).rejects.toThrow("OpenRouter 402");
+    expect(calls).toBe(1);
+  });
+});

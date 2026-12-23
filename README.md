@@ -52,6 +52,11 @@ PROVIDER=openrouter MODEL=z-ai/glm-5.3:free npm run play   # a free model
 MODELS=anthropic:claude-opus-5-6,openrouter:z-ai/glm-5.3:free npm run play   # Claude, and a free model when Claude can't answer
 ```
 
+Or start it with no key at all, click the model chip in the page, paste your own OpenRouter key and
+pick any of the models that can run Kid (they take tools and a JSON schema), with their prices and
+a free filter. The key is saved in that browser only and sent only to the playground on your
+computer, which keeps it in memory to call OpenRouter and never logs or saves it.
+
 Then open http://localhost:3000/ui and talk to Kid. Every model call is a real one; the services
 are fakes, so nothing is booked or sent. It listens on 127.0.0.1 only.
 

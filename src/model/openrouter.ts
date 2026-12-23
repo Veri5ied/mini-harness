@@ -38,19 +38,24 @@ interface ChatResponse {
 
 const STOP: Record<string, string> = { tool_calls: "tool_use", stop: "end_turn", length: "max_tokens", content_filter: "refusal" };
 
+const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
+const TRANSIENT_RETRIES = 2;
+
 export class OpenRouterModel implements ModelPort {
   readonly name: string;
   private apiKey: string;
   private baseUrl: string;
   private fetch: typeof fetch;
+  private sleep: (ms: number) => Promise<void>;
 
-  constructor(options: { model?: string; apiKey?: string; baseUrl?: string; fetch?: typeof fetch } = {}) {
+  constructor(options: { model?: string; apiKey?: string; baseUrl?: string; fetch?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {}) {
     const apiKey = options.apiKey ?? process.env.OPENROUTER_API_KEY;
     if (!apiKey) throw new Error("Set OPENROUTER_API_KEY to use OpenRouter");
     this.apiKey = apiKey;
     this.name = options.model ?? OPENROUTER_DEFAULT_MODEL;
     this.baseUrl = options.baseUrl ?? "https://openrouter.ai/api/v1";
     this.fetch = options.fetch ?? fetch;
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   async complete(request: ModelRequest): Promise<ModelResponse> {
@@ -71,15 +76,25 @@ export class OpenRouterModel implements ModelPort {
       ...(request.format ? { response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema: request.format } } } : {}),
       usage: { include: true },
     };
-    const res = await this.fetch(`${this.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json", "x-openrouter-title": "mini-harness" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(180_000),
-    });
-    const data = (await res.json().catch(() => ({}))) as ChatResponse;
-    const failure = data.error ?? data.choices?.[0]?.error;
-    if (!res.ok || failure) throw new Error(`OpenRouter ${failure?.code ?? res.status}: ${failure?.message ?? res.statusText}`);
+    // Busy, rate limited or briefly down: wait and send it again, as Anthropic's SDK does for
+    // Claude (two retries, waiting as long as Retry-After asks, at most 20 s).
+    let res: Response;
+    let data: ChatResponse;
+    for (let attempt = 0; ; attempt++) {
+      res = await this.fetch(`${this.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json", "x-openrouter-title": "mini-harness" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(180_000),
+      });
+      data = (await res.json().catch(() => ({}))) as ChatResponse;
+      const failure = data.error ?? data.choices?.[0]?.error;
+      if (res.ok && !failure) break;
+      const code = Number(failure?.code ?? res.status);
+      if (!RETRYABLE.has(code) || attempt >= TRANSIENT_RETRIES) throw new Error(`OpenRouter ${failure?.code ?? res.status}: ${failure?.message ?? res.statusText}`);
+      const asked = Number(res.headers.get("retry-after"));
+      await this.sleep(Math.min(asked > 0 ? asked * 1000 : 1000 * 2 ** attempt, 20_000));
+    }
 
     const choice = data.choices?.[0];
     const content: ContentBlock[] = [];
@@ -151,4 +166,42 @@ export function toChat(messages: MessageParam[]): ChatMessage[] {
 function resultText(content: unknown, isError: boolean): string {
   const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => (c as { text?: string }).text ?? "").join("\n") : "";
   return isError ? `Error: ${text}` : text;
+}
+
+/** A model on OpenRouter that can run Kid: it takes tools and a JSON schema for its answer. */
+export interface OpenRouterListing {
+  id: string;
+  name: string;
+  free: boolean;
+  /** US dollars per million tokens. */
+  inputPerM: number;
+  outputPerM: number;
+  context: number;
+}
+
+/** OpenRouter's public model list, cut to the models Kid can run on. Needs no key. */
+export async function listOpenRouterModels(fetchFn: typeof fetch = fetch): Promise<OpenRouterListing[]> {
+  const response = await fetchFn("https://openrouter.ai/api/v1/models");
+  if (!response.ok) throw new Error(`OpenRouter's model list answered ${response.status}`);
+  const body = (await response.json()) as {
+    data: { id: string; name: string; context_length?: number; pricing?: { prompt?: string; completion?: string }; supported_parameters?: string[] }[];
+  };
+  return body.data
+    .filter((m) => {
+      const can = m.supported_parameters ?? [];
+      return can.includes("tools") && (can.includes("response_format") || can.includes("structured_outputs"));
+    })
+    .map((m) => {
+      const inputPerM = Number(m.pricing?.prompt ?? 0) * 1e6;
+      const outputPerM = Number(m.pricing?.completion ?? 0) * 1e6;
+      return { id: m.id, name: m.name, free: inputPerM === 0 && outputPerM === 0, inputPerM, outputPerM, context: m.context_length ?? 0 };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Whether OpenRouter accepts this key, asked before any model call so a typo shows at once. */
+export async function checkOpenRouterKey(apiKey: string, fetchFn: typeof fetch = fetch): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const response = await fetchFn("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${apiKey}` } });
+  if (response.ok) return { ok: true };
+  return { ok: false, reason: response.status === 401 ? "OpenRouter doesn't accept this key" : `OpenRouter answered ${response.status}` };
 }

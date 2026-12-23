@@ -87,6 +87,29 @@
   .spark { color: #8f8ff7; }
   .send { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
   .send:disabled { opacity: .4; cursor: default; }
+  button.model-chip { cursor: pointer; color: var(--ink); } button.model-chip:hover { border-color: #55555f; }
+  .chat { position: relative; }
+  .picker { position: absolute; inset: 12px; background: #1b1b1b; border: 1px solid var(--line); border-radius: 18px; padding: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 10px; z-index: 5; }
+  .models { flex: 1; min-height: 0; }
+  .picker[hidden] { display: none; }
+  .picker .head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .picker label { font-size: 12px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  .picker .row { display: flex; gap: 8px; align-items: center; }
+  .picker input[type=password], .picker input[type=search] { flex: 1; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+  .picker input:focus { border-color: var(--accent); }
+  .picker .hint { font-size: 12.5px; color: var(--muted); margin: 0; }
+  .picker .hint a { color: #8f8ff7; }
+  .picker .free-only { text-transform: none; letter-spacing: 0; display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .models { overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; min-height: 120px; }
+  .models button { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  .models button:last-child { border-bottom: 0; }
+  .models button:hover { background: var(--raised); }
+  .models button.current { background: var(--accent-soft); }
+  .models .mname { font-size: 14px; } .models .mprice { font-size: 12.5px; color: var(--muted); text-align: right; }
+  .models .mid { font-family: var(--mono); font-size: 11.5px; color: var(--faint); } .models .mctx { font-size: 11.5px; color: var(--faint); text-align: right; }
+  .models .free { color: #6fcf8f; }
+  .models .none { padding: 14px; color: var(--faint); font-size: 13px; }
+  .picker .error { padding: 0; }
   .foot { text-align: center; font-size: 12px; color: var(--faint); padding: 0 0 12px; }
 
   /* inspector */
@@ -126,11 +149,20 @@
   <div class="thread" id="thread"></div>
   <div class="error" id="error"></div>
   <div class="composer-wrap">
+    <div class="picker" id="picker" hidden>
+      <div class="head"><span>Choose a model</span><span class="spacer"></span><button class="icon-btn" id="picker-close" title="Close"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+      <label for="key">Your OpenRouter key</label>
+      <div class="row"><input type="password" id="key" placeholder="sk-or-…" autocomplete="off" spellcheck="false"><button class="text-btn" id="forget" title="Remove the key from this browser">Forget</button></div>
+      <p class="hint" id="key-hint">Saved in this browser only, and sent only to this playground on your computer, which uses it to call OpenRouter. <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">Get a key</a></p>
+      <div class="row"><input type="search" id="find" placeholder="Search models"><label class="free-only"><input type="checkbox" id="free-only"> Free only</label></div>
+      <div class="models" id="models"><div class="none">Loading models…</div></div>
+      <div class="error" id="picker-error"></div>
+    </div>
     <div class="suggest" id="suggest"></div>
     <div class="composer">
       <textarea id="input" rows="1" placeholder="Ask Kid anything"></textarea>
       <div class="bar">
-        <span class="model-chip"><span class="spark">✦</span><span id="model">…</span><span class="tag" id="provider"></span></span>
+        <button class="model-chip" id="model-btn" title="Choose a model"><span class="spark">✦</span><span id="model">…</span><span class="tag" id="provider"></span></button>
         <span class="spacer"></span>
         <button class="send" id="send" title="Send" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button>
       </div>
@@ -301,7 +333,7 @@
     if (!busy && s.inboxPending > 0) addStep(running("Queued…", s.now));
     flush();
     if (!nodes.length) {
-      nodes.push(el("div", { class: "empty" }, [el("h2", { text: "What can Kid do for you?" }), el("span", { text: play ? "Every 💡 step is a real call to " + play.model + ". The services are fakes." : "" })]));
+      nodes.push(el("div", { class: "empty" }, [el("h2", { text: "What can Kid do for you?" }), el("span", { text: !play ? "" : play.model ? "Every 💡 step is a real call to " + play.model + ". The services are fakes." : "Choose a model below to start. Bring your own OpenRouter key; it stays in this browser." })]));
     }
     box.replaceChildren.apply(box, nodes);
     if (atBottom) box.scrollTop = box.scrollHeight;
@@ -365,13 +397,14 @@
 
   // ---------- wiring ----------
   var input = document.getElementById("input"), send = document.getElementById("send");
-  function grow() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 160) + "px"; send.disabled = !input.value.trim() || !play; }
+  function grow() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 160) + "px"; send.disabled = !input.value.trim() || !play || !play.model; }
   input.addEventListener("input", grow);
   input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); say(); } });
   send.addEventListener("click", say);
   function say() {
     var text = input.value.trim();
-    if (!text || !play) return;
+    if (!play || !play.model) return openPicker();
+    if (!text) return;
     input.value = ""; grow();
     post("/v1/play/say", { text: text });
   }
@@ -379,21 +412,83 @@
 
   function loadPlay() {
     return fetch("/v1/play").then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(function (p) {
-      var changed = !play || play.owner !== p.owner;
+      var changed = !play || play.owner !== p.owner || play.model !== p.model;
       play = p;
-      document.getElementById("model").textContent = p.model;
-      document.getElementById("provider").textContent = { openrouter: "OpenRouter", anthropic: "Anthropic", chain: "with fallbacks" }[p.provider] || p.provider;
+      document.getElementById("model").textContent = p.model || "Choose a model";
+      input.placeholder = p.model ? "Ask Kid anything" : "Choose a model to start";
+      document.getElementById("provider").textContent = !p.model ? "" : ({ openrouter: "OpenRouter", anthropic: "Anthropic", chain: "with fallbacks" }[p.provider] || p.provider) + (p.keyFrom === "browser" ? " · your key" : "");
       if (changed) { seen = {}; openKeys = {}; }
       fill("suggest", p.suggestions.map(function (sg) {
-        return el("button", { title: sg.shows, text: sg.label, onclick: function () { post("/v1/play/say", { suggestion: sg.name }); } });
+        return el("button", { title: sg.shows, text: sg.label, onclick: function () { if (!play.model) return openPicker(); post("/v1/play/say", { suggestion: sg.name }); } });
       }), "");
       grow();
+      // No model on the server (it restarted, or started with no key): bring back this browser's choice.
+      if (!p.model) {
+        var savedKey = localStorage.getItem(KEY), savedModel = localStorage.getItem(MODEL);
+        if (savedModel && (savedKey || p.envOpenRouterKey)) choose(savedModel, true); else openPicker();
+      }
     }).catch(function () {
       play = null;
       document.querySelector(".composer-wrap").style.display = "none";
       document.getElementById("foot").textContent = params.get("owner") ? "Operator view of " + params.get("owner") + "." : "Operator view. Add ?owner=<id> to follow one person.";
     });
   }
+
+  // ---------- bring your own key ----------
+  var KEY = "kid.openrouterKey", MODEL = "kid.model";
+  var picker = document.getElementById("picker"), keyInput = document.getElementById("key"), find = document.getElementById("find"), freeOnly = document.getElementById("free-only");
+  var models = null;
+  function pickerError(text) { document.getElementById("picker-error").textContent = text || ""; }
+  function openPicker() {
+    picker.hidden = false;
+    keyInput.value = localStorage.getItem(KEY) || "";
+    document.getElementById("key-hint").firstChild.textContent = play && play.envOpenRouterKey && !keyInput.value
+      ? "Optional: this playground already has a key from OPENROUTER_API_KEY. A key here is saved in this browser only. "
+      : "Saved in this browser only, and sent only to this playground on your computer, which uses it to call OpenRouter. ";
+    pickerError("");
+    (keyInput.value || (play && play.envOpenRouterKey) ? find : keyInput).focus();
+    if (!models) fetch("/v1/play/models").then(function (r) { return r.json(); }).then(function (b) {
+      if (b.error) { pickerError("Couldn't load OpenRouter's models: " + b.error); return; }
+      models = b.models; drawModels();
+    }).catch(function () { pickerError("Couldn't load OpenRouter's models."); });
+    else drawModels();
+  }
+  function price(m) {
+    if (m.free) return el("span", { class: "mprice free", text: "free" });
+    var f = function (n) { return n < 1 ? n.toFixed(2) : n.toFixed(n < 10 ? 1 : 0); };
+    return el("span", { class: "mprice", text: "$" + f(m.inputPerM) + " in · $" + f(m.outputPerM) + " out" });
+  }
+  function drawModels() {
+    if (!models) return;
+    var q = find.value.trim().toLowerCase();
+    var shown = models.filter(function (m) { return (!freeOnly.checked || m.free) && (!q || (m.name + " " + m.id).toLowerCase().indexOf(q) >= 0); });
+    find.placeholder = "Search " + models.length + " models that can run Kid";
+    var box = document.getElementById("models");
+    box.replaceChildren.apply(box, shown.length ? shown.slice(0, 300).map(function (m) {
+      return el("button", { class: play && play.model === m.id ? "current" : "", onclick: function () { choose(m.id); } }, [
+        el("span", { class: "mname", text: m.name }), price(m),
+        el("span", { class: "mid", text: m.id }), el("span", { class: "mctx", text: m.context ? Math.round(m.context / 1000) + "k context" : "" })
+      ]);
+    }) : [el("div", { class: "none", text: "No model matches." })]);
+  }
+  function choose(id, quiet) {
+    var key = picker.hidden ? (localStorage.getItem(KEY) || "") : keyInput.value.trim();
+    if (!key && !(play && play.envOpenRouterKey)) { if (quiet) return openPicker(); pickerError("Paste your OpenRouter key first."); keyInput.focus(); return; }
+    pickerError("");
+    post("/v1/play/model", { model: id, apiKey: key }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); }).then(function (res) {
+      if (!res.ok) { if (quiet) openPicker(); pickerError(res.b.error || "That didn't work."); return; }
+      if (key) localStorage.setItem(KEY, key);
+      localStorage.setItem(MODEL, id);
+      picker.hidden = true;
+      loadPlay();
+    }).catch(function () { pickerError("Couldn't reach the playground."); });
+  }
+  document.getElementById("model-btn").addEventListener("click", function () { picker.hidden ? openPicker() : (picker.hidden = true); });
+  document.getElementById("picker-close").addEventListener("click", function () { picker.hidden = true; });
+  document.getElementById("forget").addEventListener("click", function () { localStorage.removeItem(KEY); keyInput.value = ""; keyInput.focus(); });
+  find.addEventListener("input", drawModels);
+  freeOnly.addEventListener("change", drawModels);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") picker.hidden = true; });
 
   function inTime(ms) {
     var s = Math.round(ms / 1000);

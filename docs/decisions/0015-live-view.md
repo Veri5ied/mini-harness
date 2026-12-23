@@ -29,6 +29,11 @@ One page at `/ui`, served by the harness itself, polling one state endpoint.
 - **Real calls only.** `npm run play` is a chat with Kid on a real model (Claude, or any model on
   OpenRouter), against fake services. A scripted demo was tried first and dropped: people could
   not tell it apart from the real thing, which is the opposite of what the view is for.
+- **Bring your own key.** The page has a model picker: paste an OpenRouter key and choose from the
+  models that take tools and a JSON schema, which is what Kid needs. The key stays in the browser
+  and goes only to the playground on the same machine, which listens on 127.0.0.1 and holds it in
+  memory. Anyone can try Kid on their own account and on any model, which is also the plainest
+  way to show that the harness, not the model, keeps a task right (0017).
 - **Everything on screen.** The chat is on the left. Beside it, always open, is what the harness
   is doing now, the turn runner, tasks, the ledger, timers and the raw trace, so someone watching
   sees the whole system without asking for it.
