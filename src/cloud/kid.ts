@@ -6,6 +6,7 @@ import { OpenExchangeRates, OpenMeteoWeather, OsmMaps } from "../domains/freeSer
 import { OpenRouterWeb } from "../domains/openrouterWeb";
 import { Harness } from "../harness";
 import { modelFromEnv } from "../model/choose";
+import type { ModelPort } from "../model/model";
 import { Db } from "../store/db";
 import { snapshot } from "../ui/snapshot";
 import { SUGGESTIONS } from "../ui/suggestions";
@@ -43,13 +44,21 @@ export class Kid extends DurableObject<Env> {
     super(ctx, env);
     this.timeZone = env.DEFAULT_TIME_ZONE ?? "Africa/Lagos";
     this.web = env.WEB_SEARCH === "on";
-    const model = modelFromEnv({ PROVIDER: "openrouter", MODELS: env.MODELS, MODEL: env.MODEL, OPENROUTER_API_KEY: env.OPENROUTER_API_KEY });
+    // With no key the object still starts: each model call fails plainly, and the harness says so.
+    const model: ModelPort = env.OPENROUTER_API_KEY
+      ? modelFromEnv({ PROVIDER: "openrouter", MODELS: env.MODELS, MODEL: env.MODEL, OPENROUTER_API_KEY: env.OPENROUTER_API_KEY })
+      : {
+          name: "no model key yet",
+          async complete() {
+            throw new Error("OPENROUTER_API_KEY isn't set on this Worker");
+          },
+        };
     const services = {
       page: new FetchPageReader(),
       weather: new OpenMeteoWeather(),
       currency: new OpenExchangeRates(),
       maps: new OsmMaps(),
-      ...(this.web ? { web: new OpenRouterWeb({ apiKey: env.OPENROUTER_API_KEY, model: env.MODEL ?? "google/gemini-3.1-flash-lite" }) } : {}),
+      ...(this.web && env.OPENROUTER_API_KEY ? { web: new OpenRouterWeb({ apiKey: env.OPENROUTER_API_KEY, model: env.MODEL ?? "google/gemini-3.1-flash-lite" }) } : {}),
     };
     this.harness = new Harness({
       db: new Db(new DurableSqlite(ctx.storage)),
