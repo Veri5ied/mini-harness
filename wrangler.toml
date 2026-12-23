@@ -8,11 +8,8 @@ workers_dev = true
 rules = [{ type = "Text", globs = ["**/*.html"], fallthrough = true }]
 
 [vars]
+# Each person adds their own OpenRouter key and picks a model in the page (decision 0026).
 DEFAULT_TIME_ZONE = "Africa/Lagos"
-# Free models only, so nothing is charged. Add more as provider:model, tried in order, e.g.
-# "openrouter:z-ai/glm-5.3:free,openrouter:google/gemini-3.1-flash-lite" (the second one is paid).
-MODELS = "openrouter:z-ai/glm-5.3:free"
-WEB_SEARCH = "off"
 
 [[durable_objects.bindings]]
 name = "KID"

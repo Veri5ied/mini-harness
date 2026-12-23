@@ -20,6 +20,10 @@ export class ModelSlot implements ModelPort {
     this.current = model;
   }
 
+  clear(): void {
+    this.current = undefined;
+  }
+
   async complete(request: ModelRequest): Promise<ModelResponse> {
     if (!this.current) throw new Error("no model chosen yet: pick one in the page");
     return this.current.complete(request);

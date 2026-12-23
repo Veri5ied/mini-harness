@@ -5,8 +5,11 @@ import { packsFor } from "../domains";
 import { OpenExchangeRates, OpenMeteoWeather, OsmMaps } from "../domains/freeServices";
 import { OpenRouterWeb } from "../domains/openrouterWeb";
 import { Harness } from "../harness";
-import { modelFromEnv } from "../model/choose";
-import type { ModelPort } from "../model/model";
+import { checkOpenRouterKey, OpenRouterModel } from "../model/openrouter";
+import { ModelSlot } from "../model/slot";
+import type { WebResults, WebService } from "../domains/web";
+import { DefiniteFailure, type Services } from "../tools/tool";
+import { open, seal } from "./vault";
 import { Db } from "../store/db";
 import { snapshot } from "../ui/snapshot";
 import { SUGGESTIONS } from "../ui/suggestions";
@@ -16,18 +19,21 @@ import { FetchPageReader } from "./fetchPage";
 export interface Env {
   KID: DurableObjectNamespace<Kid>;
   INVITE_SECRET: string;
-  OPENROUTER_API_KEY: string;
-  /** Comma list of provider:model, tried in order (decision 0017). */
-  MODELS?: string;
-  MODEL?: string;
-  /** "on" to give Kid OpenRouter web search, which costs per search. */
-  WEB_SEARCH?: string;
+  /** Seals each person's own OpenRouter key before it is stored (decision 0026). */
+  KEY_SECRET: string;
   DEFAULT_TIME_ZONE?: string;
   /** Comma list of person ids whose invite no longer works. */
   REVOKED?: string;
 }
 
 const MAX_TICKS_PER_WAKE = 20;
+
+/** Until the person adds their key, search says so plainly rather than pretend. */
+const notConnected: WebService = {
+  async search(): Promise<WebResults> {
+    throw new DefiniteFailure("web search needs your OpenRouter key: add it in the model picker");
+  },
+};
 
 /**
  * One person's Kid (decision 0025). The object holds that person's harness: its SQLite is their
@@ -36,42 +42,47 @@ const MAX_TICKS_PER_WAKE = 20;
  */
 export class Kid extends DurableObject<Env> {
   private harness: Harness;
+  private readonly model = new ModelSlot();
+  private services: { web: WebService } & Services;
   private person = "";
   private timeZone: string;
-  private web: boolean;
+  private apiKey = "";
+  private modelId = "";
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.timeZone = env.DEFAULT_TIME_ZONE ?? "Africa/Lagos";
-    this.web = env.WEB_SEARCH === "on";
-    // With no key the object still starts: each model call fails plainly, and the harness says so.
-    const model: ModelPort = env.OPENROUTER_API_KEY
-      ? modelFromEnv({ PROVIDER: "openrouter", MODELS: env.MODELS, MODEL: env.MODEL, OPENROUTER_API_KEY: env.OPENROUTER_API_KEY })
-      : {
-          name: "no model key yet",
-          async complete() {
-            throw new Error("OPENROUTER_API_KEY isn't set on this Worker");
-          },
-        };
-    const services = {
+    this.services = {
+      web: notConnected,
       page: new FetchPageReader(),
       weather: new OpenMeteoWeather(),
       currency: new OpenExchangeRates(),
       maps: new OsmMaps(),
-      ...(this.web && env.OPENROUTER_API_KEY ? { web: new OpenRouterWeb({ apiKey: env.OPENROUTER_API_KEY, model: env.MODEL ?? "google/gemini-3.1-flash-lite" }) } : {}),
     };
     this.harness = new Harness({
       db: new Db(new DurableSqlite(ctx.storage)),
-      model,
-      packs: packsFor(services),
-      services,
+      model: this.model,
+      packs: packsFor(this.services),
+      services: this.services,
       clock: systemClock,
       timeZoneOf: () => this.timeZone,
     });
     ctx.blockConcurrencyWhile(async () => {
       this.timeZone = (await ctx.storage.get<string>("time_zone")) ?? this.timeZone;
       this.person = (await ctx.storage.get<string>("person")) ?? "";
+      const sealed = await ctx.storage.get<string>("openrouter_key");
+      const modelId = await ctx.storage.get<string>("model");
+      const key = sealed && this.person ? await open(env.KEY_SECRET, this.person, sealed) : undefined;
+      if (key && modelId) this.use(key, modelId);
     });
+  }
+
+  /** The person's own key and model: every model call and web search is on their account. */
+  private use(apiKey: string, modelId: string): void {
+    this.apiKey = apiKey;
+    this.modelId = modelId;
+    this.model.set(new OpenRouterModel({ model: modelId, apiKey }));
+    this.services.web = new OpenRouterWeb({ apiKey, model: modelId });
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -85,17 +96,17 @@ export class Kid extends DurableObject<Env> {
     const body = request.method === "POST" ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
 
     if (url.pathname === "/v1/play" && request.method === "GET") {
-      const services = [...(this.web ? ["web search"] : []), "pages", "maps", "weather", "currency", "reminders", "lists", "calculator"];
+      const services = [...(this.apiKey ? ["web search"] : []), "pages", "maps", "weather", "currency", "reminders", "lists", "calculator"];
       return Response.json({
-        model: this.harness.modelName(),
+        model: this.model.ready ? this.modelId : null,
         provider: "openrouter",
-        keyFrom: "server",
+        keyFrom: "browser",
         hosted: true,
         services,
-        envOpenRouterKey: true,
+        // The page may pick another model without pasting the key again.
+        envOpenRouterKey: Boolean(this.apiKey),
         owner: person,
         suggestions: Object.entries(SUGGESTIONS)
-          .filter(([name]) => this.web || !["search", "read", "book"].includes(name))
           .map(([name, s]) => ({ name, label: s.label, text: s.text, shows: s.shows })),
       });
     }
@@ -118,6 +129,29 @@ export class Kid extends DurableObject<Env> {
       const out = this.harness.decideApproval({ ownerId: person, approvalId: approval[1]!, decision });
       await this.wakeAt(Date.now());
       return Response.json(out);
+    }
+    if (url.pathname === "/v1/play/model" && request.method === "POST") {
+      const id = String(body.model ?? "").trim();
+      const pasted = String(body.apiKey ?? "").trim();
+      const key = pasted || this.apiKey;
+      if (!id || id.length > 200) return Response.json({ error: "pick a model" }, { status: 400 });
+      if (!key) return Response.json({ error: "paste your OpenRouter key first" }, { status: 400 });
+      if (pasted) {
+        const check = await checkOpenRouterKey(pasted).catch((error: Error) => ({ ok: false as const, reason: `can't reach OpenRouter: ${error.message}` }));
+        if (!check.ok) return Response.json({ error: check.reason }, { status: 400 });
+        await this.ctx.storage.put("openrouter_key", await seal(this.env.KEY_SECRET, person, pasted));
+      }
+      await this.ctx.storage.put("model", id);
+      this.use(key, id);
+      return Response.json({ model: id });
+    }
+    if (url.pathname === "/v1/play/forget-key" && request.method === "POST") {
+      await this.ctx.storage.delete(["openrouter_key", "model"]);
+      this.apiKey = "";
+      this.modelId = "";
+      this.model.clear();
+      this.services.web = notConnected;
+      return Response.json({ forgotten: true });
     }
     if (url.pathname === "/v1/ui/state" && request.method === "GET") return Response.json(snapshot(this.harness, person));
     return Response.json({ error: "not found" }, { status: 404 });

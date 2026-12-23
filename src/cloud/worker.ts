@@ -1,10 +1,12 @@
 import PAGE from "../ui/page.html";
+import { listOpenRouterModels, type OpenRouterListing } from "../model/openrouter";
 import { personOf } from "./invite";
 import type { Env } from "./kid";
 
 export { Kid } from "./kid";
 
 const COOKIE = "kid_invite";
+let listing: { at: number; models: OpenRouterListing[] } | undefined;
 const YEAR = 365 * 24 * 60 * 60;
 
 const html = (body: string, status = 200) =>
@@ -52,6 +54,16 @@ export default {
     if (!person) return html("<h1>Kid</h1><p>Kid is open by invite. Ask for your link.</p>", 401);
 
     if (url.pathname === "/" || url.pathname === "/ui") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...SECURITY } });
+
+    // OpenRouter's public model list holds nothing about anyone: answered here, kept ten minutes.
+    if (url.pathname === "/v1/play/models") {
+      try {
+        if (!listing || Date.now() - listing.at > 10 * 60_000) listing = { at: Date.now(), models: await listOpenRouterModels() };
+        return Response.json({ models: listing.models });
+      } catch (error) {
+        return Response.json({ error: (error as Error).message }, { status: 502 });
+      }
+    }
 
     if (url.pathname.startsWith("/v1/")) {
       // Writes come only from this site's own page: a JSON body and, when the browser says, our origin.

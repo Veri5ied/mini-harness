@@ -429,7 +429,6 @@
       play = p;
       // Hosted (decision 0025): the server holds the model and key, and a person has one chat.
       document.getElementById("new").hidden = !!p.hosted;
-      document.getElementById("model-btn").disabled = !!p.hosted;
       document.getElementById("model").textContent = p.model || "Choose a model";
       input.placeholder = p.model ? "Ask Kid anything" : "Choose a model to start";
       document.getElementById("pill-text").textContent = p.services.length ? "real · " + p.services.join(", ") : "no services connected";
@@ -495,7 +494,9 @@
     pickerError("");
     post("/v1/play/model", { model: id, apiKey: key }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); }).then(function (res) {
       if (!res.ok) { if (quiet) openPicker(); pickerError(res.b.error || "That didn't work."); return; }
-      if (key) localStorage.setItem(KEY, key);
+      // Hosted, the key is sealed on the server: the browser keeps no copy.
+      if (key && !play.hosted) localStorage.setItem(KEY, key);
+      if (play.hosted) { localStorage.removeItem(KEY); keyInput.value = ""; }
       localStorage.setItem(MODEL, id);
       picker.hidden = true;
       loadPlay();
@@ -503,7 +504,10 @@
   }
   document.getElementById("model-btn").addEventListener("click", function () { picker.hidden ? openPicker() : (picker.hidden = true); });
   document.getElementById("picker-close").addEventListener("click", function () { picker.hidden = true; });
-  document.getElementById("forget").addEventListener("click", function () { localStorage.removeItem(KEY); keyInput.value = ""; keyInput.focus(); });
+  document.getElementById("forget").addEventListener("click", function () {
+    localStorage.removeItem(KEY); keyInput.value = ""; keyInput.focus();
+    if (play && play.hosted) post("/v1/play/forget-key").then(loadPlay);
+  });
   find.addEventListener("input", drawModels);
   freeOnly.addEventListener("change", drawModels);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") picker.hidden = true; });
