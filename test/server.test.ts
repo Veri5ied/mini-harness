@@ -99,5 +99,21 @@ describe("the visualizer", () => {
     expect(s.timers).toHaveLength(1);
     expect(s.turns[0].spans.map((x: { name: string }) => x.name)).toContain("execute_tool dining_reserve");
     expect(s.running).toEqual([]);
+    expect(s.model).toBe(t.model.name);
+    const story = s.story as { kind: string; purpose?: string; triage?: unknown; calls?: unknown[]; name?: string; state?: string; result?: string }[];
+    expect(story.map((i) => i.kind)).toEqual(["person", "turn", "model", "model", "tool", "model", "tool", "kid"]);
+    expect(story[2]).toMatchObject({ purpose: "triage", triage: { decision: "new_task", taskTitle: "Dinner" } });
+    expect(story[3]).toMatchObject({ purpose: "agent", calls: [{ name: "dining_search_venues", input: { area: "Victoria Island", cuisine: "" } }] });
+    expect(story[4]!.result).toContain("Nok by Alara");
+    expect(story[6]).toMatchObject({ name: "dining_reserve", state: "proposed" });
+
+    // A second turn: the k-th call of the task still shows the k-th thing the model said.
+    t.model.agent(say("Booked."));
+    const approvalId = s.chat[1].approvalId as string;
+    t.harness.decideApproval({ ownerId: "usr_ada", approvalId, decision: "approved" });
+    await t.harness.settle();
+    const after = (await app.inject({ method: "GET", url: "/v1/ui/state?owner=usr_ada" })).json().story as { kind: string; purpose?: string; said?: string; calls?: { name: string }[] }[];
+    const agentCalls = after.filter((i) => i.kind === "model" && i.purpose === "agent");
+    expect(agentCalls.map((i) => i.said ?? i.calls?.[0]?.name)).toEqual(["dining_search_venues", "dining_reserve", "Booked."]);
   });
 });

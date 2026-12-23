@@ -10,7 +10,7 @@
  */
 import { DEFAULT_PACKS, type FakeServices, fakeServices } from "../src/domains";
 import { Harness } from "../src/harness";
-import { ClaudeModel, DEFAULT_MODEL } from "../src/model/model";
+import { modelFromEnv } from "../src/model/choose";
 import { ATTR } from "../src/trace/tracer";
 
 const OWNER = "usr_eval";
@@ -185,6 +185,7 @@ interface Measured {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  costUsd?: number;
   seconds: number;
 }
 
@@ -193,7 +194,7 @@ async function once(scenario: Scenario): Promise<Measured> {
   scenario.setup?.(services);
   const harness = new Harness({
     dbPath: ":memory:",
-    model: new ClaudeModel({ model: process.env.MODEL ?? DEFAULT_MODEL, ...(scenario.compactAt ? { compactAt: scenario.compactAt } : {}) }),
+    model: modelFromEnv(process.env, scenario.compactAt ? { compactAt: scenario.compactAt } : {}),
     packs: DEFAULT_PACKS,
     services,
     clock: { now: () => new Date() },
@@ -257,6 +258,8 @@ async function once(scenario: Scenario): Promise<Measured> {
       outputTokens: total(ATTR.outputTokens),
       cacheReadTokens: total(ATTR.cacheReadTokens),
       cacheWriteTokens: total(ATTR.cacheWriteTokens),
+      // OpenRouter reports what each call cost; Claude direct is priced from the table above.
+      costUsd: spans.some((a) => a[ATTR.costUsd] != null) ? total(ATTR.costUsd) : undefined,
       seconds: (Date.now() - started) / 1000,
     };
   } finally {
@@ -280,7 +283,7 @@ async function main() {
     }
     const failures = runs.flatMap((r) => (r.failure ? [r.failure] : []));
     const avg = (pick: (r: Measured) => number) => runs.reduce((s, r) => s + pick(r), 0) / runs.length;
-    const cost = avg((r) => (r.inputTokens * PRICE.input + r.outputTokens * PRICE.output + r.cacheReadTokens * PRICE.cacheRead + r.cacheWriteTokens * PRICE.cacheWrite) / 1e6);
+    const cost = avg((r) => r.costUsd ?? (r.inputTokens * PRICE.input + r.outputTokens * PRICE.output + r.cacheReadTokens * PRICE.cacheRead + r.cacheWriteTokens * PRICE.cacheWrite) / 1e6);
     allPassed &&= failures.length === 0;
     console.log(
       `${failures.length === 0 ? "PASS" : "FAIL"}  ${String(index + 1).padStart(2)}. pass^${k} ${scenario.name}  (${k - failures.length}/${k})` +

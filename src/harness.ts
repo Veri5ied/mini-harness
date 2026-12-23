@@ -194,6 +194,10 @@ export class Harness {
     }
   }
 
+  modelName(): string {
+    return this.options.model.name;
+  }
+
   now(): Date {
     return this.options.clock.now();
   }

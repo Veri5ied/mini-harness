@@ -1,5 +1,6 @@
 import type { Harness } from "../harness";
 import { parse } from "../store/db";
+import { buildStory } from "./story";
 
 /** Everything the visualizer draws, read in one go. Operators only: it shows every owner's data. */
 export function snapshot(harness: Harness, ownerId?: string) {
@@ -57,15 +58,18 @@ export function snapshot(harness: Harness, ownerId?: string) {
   const turnIds = db
     .all(
       ownerId
-        ? "SELECT turn_id, MIN(started_at) AS s FROM spans WHERE turn_id IN (SELECT turn_id FROM spans WHERE json_extract(attrs, '$.\"harness.turn.key\"') IN (?, ?) OR json_extract(attrs, '$.\"harness.task.id\"') IN (SELECT id FROM tasks WHERE owner_id = ?)) GROUP BY turn_id ORDER BY s DESC LIMIT 6"
-        : "SELECT turn_id, MIN(started_at) AS s FROM spans GROUP BY turn_id ORDER BY s DESC LIMIT 6",
+        ? "SELECT turn_id, MIN(started_at) AS s FROM spans WHERE turn_id IN (SELECT turn_id FROM spans WHERE json_extract(attrs, '$.\"harness.turn.key\"') IN (?, ?) OR json_extract(attrs, '$.\"harness.task.id\"') IN (SELECT id FROM tasks WHERE owner_id = ?)) GROUP BY turn_id ORDER BY s DESC LIMIT 40"
+        : "SELECT turn_id, MIN(started_at) AS s FROM spans GROUP BY turn_id ORDER BY s DESC LIMIT 40",
       ...(ownerId ? [`owner:${ownerId}`, `owner:${ownerId}`, ownerId] : []),
     )
     .map((r) => String(r.turn_id));
-  const turns = turnIds.map((turnId) => ({ turnId, spans: harness.tracer.forTurn(turnId) }));
+  const turns = turnIds.slice(0, 6).map((turnId) => ({ turnId, spans: harness.tracer.forTurn(turnId) }));
+  const story = buildStory(harness, ownerId, turnIds);
 
   return {
     now: harness.now().toISOString(),
+    model: harness.modelName(),
+    story,
     running: harness.tracer.running(),
     chat,
     tasks,

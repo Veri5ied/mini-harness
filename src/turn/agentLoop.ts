@@ -42,6 +42,8 @@ async function loop(state: TurnState, deps: Deps): Promise<LoopStop> {
         [ATTR.cacheWriteTokens]: out.usage.cacheWriteTokens,
         [ATTR.finishReason]: [out.stopReason],
         "harness.compactions": out.usage.compactions,
+        [ATTR.toolCalls]: out.content.filter((b) => b.type === "tool_use").map((b) => (b as ToolUse).name),
+        ...(out.usage.costUsd != null ? { [ATTR.costUsd]: out.usage.costUsd } : {}),
       });
       return out;
     });

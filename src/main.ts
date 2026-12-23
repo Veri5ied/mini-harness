@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { systemClock } from "./core/util";
 import { DEFAULT_PACKS, fakeServices } from "./domains";
 import { Harness, type Sender } from "./harness";
-import { ClaudeModel, DEFAULT_MODEL } from "./model/model";
+import { modelFromEnv } from "./model/choose";
 import { buildServer } from "./server";
 
 const env = process.env;
@@ -30,7 +30,7 @@ const consoleSender: Sender = {
 
 const harness = new Harness({
   dbPath,
-  model: new ClaudeModel({ model: env.MODEL ?? DEFAULT_MODEL }),
+  model: modelFromEnv(env),
   packs: DEFAULT_PACKS,
   // Fake services so the harness runs end to end on a laptop; real adapters implement the same interfaces.
   services: fakeServices(),

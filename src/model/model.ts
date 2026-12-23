@@ -15,7 +15,7 @@ export interface ModelResponse {
   stopReason: string;
   content: ContentBlock[];
   /** Totals across every sampling step of the call, a compaction summary included. */
-  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; compactions: number };
+  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; compactions: number; costUsd?: number };
   model: string;
 }
 

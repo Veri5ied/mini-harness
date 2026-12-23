@@ -27,8 +27,12 @@ One page at `/ui`, served by the harness itself, polling one state endpoint.
 - **Operators only on a real server.** The state holds every owner's messages, so it needs the
   operator token, like the trace endpoint. Owner tokens get 403.
 - **A demo anyone can run.** `npm run demo` runs the real harness with a scripted model that
-  takes a moment per call. It needs no key and books nothing. It has six scenarios, and buttons to
-  approve, decline and move the clock forward.
+  takes a moment per call. It needs no key and books nothing, and the page says plainly that no
+  model is called. `npm run demo:live` sends every model call to a real model. Both have six
+  scenarios, and buttons to approve, decline and move the clock forward.
+- **A story, not a trace.** The main column says what happened in plain words: each message, each
+  model call with what it decided and what it cost, and each tool run with what it returned. It is
+  built from the spans and each task's conversation. The raw spans are one click away.
 
 ## Not taken
 

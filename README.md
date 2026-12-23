@@ -49,13 +49,23 @@ npm test
 npm run demo
 ```
 
-Then open http://localhost:3000/ui. The demo runs the real harness with a scripted model, so it
-needs no API key and books nothing. Pick a scenario: book a table, lost answer, prompt injection,
-change of mind, asks first, or crisis guard. You see:
+Then open http://localhost:3000/ui. `npm run demo` replays model answers from a script, so it
+calls no model and needs no key; the page says so at the top. For real model calls:
 
-- the turn runner, with the step running now lit, and each model and tool call
-- every turn as a timeline of its spans
-- the chat as the person sees it, with Approve and Decline buttons
+```bash
+npm run demo:live                                    # Claude: ant auth login, or set ANTHROPIC_API_KEY
+PROVIDER=openrouter npm run demo:live                # OpenRouter: set OPENROUTER_API_KEY
+PROVIDER=openrouter MODEL=z-ai/glm-5.3:free npm run demo:live   # a free model
+```
+
+Live mode also has a box to type your own messages. Either way the harness is real and the
+services are fakes, so nothing is booked or sent. Pick a scenario: book a table, lost answer,
+prompt injection, change of mind, asks first, or crisis guard. You see:
+
+- what happened, step by step: each message, each model call with what it was asked, what it
+  decided, its time, tokens and cost, and each tool run with what it returned
+- Approve and Decline buttons on the request
+- the turn runner, with the step running now lit
 - tasks with their checks and waits, the action ledger, and timers
 
 The skip buttons move the harness clock forward, so reconcile timers fire and waits give up.
@@ -86,6 +96,11 @@ Kid's messages print in the server log, and `GET /v1/messages` lists the caller'
 The model is `claude-opus-5-6` at effort `medium`, with server-side fallbacks. It needs 30-day data
 retention; under zero data retention set `MODEL=claude-opus-5-5`.
 
+To use any model on OpenRouter instead, set `PROVIDER=openrouter` and `OPENROUTER_API_KEY`, and
+optionally `MODEL` in OpenRouter's naming (default `anthropic/claude-opus-5.6`). The server, the
+demo and the evals all read these. That path has no server-side compaction or fallbacks, and tool
+inputs are not guaranteed to match their schema (Zod still refuses a bad one); see decision 0016.
+
 ## Evals
 
 ```bash
@@ -110,7 +125,7 @@ prompt injection and a compacted context; each line reports tokens, cost and tim
 src/
 ├── core/        types, limits, ids and hashing
 ├── store/       SQLite schema and one store per table
-├── model/       the model port, Claude, and the scripted model for tests
+├── model/       the model port, Claude, OpenRouter, and the scripted model for tests
 ├── tools/       the tool contract and registry
 ├── domains/     memory, messaging, dining, calendar
 ├── turn/        the turn runner and its four loop steps

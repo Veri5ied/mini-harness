@@ -23,6 +23,9 @@ export const ATTR = {
   intentKey: "harness.action.intent_key",
   actionState: "harness.action.state",
   approvalId: "harness.approval.id",
+  costUsd: "harness.cost_usd",
+  toolCalls: "harness.tool_calls",
+  triageDecision: "harness.triage.decision",
 } as const;
 
 export interface Span {
@@ -68,6 +71,8 @@ export class Tracer {
     } catch (error) {
       status = "error";
       all["error.type"] = error instanceof Error ? error.name : "unknown";
+      // The error's own words (a provider's "insufficient credits", a timeout), never message text.
+      all["error.message"] = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       throw error;
     } finally {
       this.open.delete(id);

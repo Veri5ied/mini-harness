@@ -47,8 +47,17 @@ export function triageStep(tools: ToolRegistry): LoopStep {
         messages: [{ role: "user", content: `Open tasks:\n${listed}\n\nNew message from the person:\n${text}` }],
       });
       state.budget.modelCalls++;
-      span.set({ [ATTR.inputTokens]: response.usage.inputTokens, [ATTR.outputTokens]: response.usage.outputTokens, [ATTR.cacheReadTokens]: response.usage.cacheReadTokens, [ATTR.cacheWriteTokens]: response.usage.cacheWriteTokens });
-      return parseDecision(schema, textOf(response.content), response.stopReason);
+      span.set({
+        [ATTR.inputTokens]: response.usage.inputTokens,
+        [ATTR.outputTokens]: response.usage.outputTokens,
+        [ATTR.cacheReadTokens]: response.usage.cacheReadTokens,
+        [ATTR.cacheWriteTokens]: response.usage.cacheWriteTokens,
+        [ATTR.finishReason]: [response.stopReason],
+        ...(response.usage.costUsd != null ? { [ATTR.costUsd]: response.usage.costUsd } : {}),
+      });
+      const parsed = parseDecision(schema, textOf(response.content), response.stopReason);
+      span.set({ [ATTR.triageDecision]: parsed?.decision ?? "unreadable" });
+      return parsed;
     });
 
     const existing = decision?.decision === "existing_task" ? open.find((t) => t.id === decision.task_id) : undefined;

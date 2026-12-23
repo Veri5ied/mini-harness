@@ -1,13 +1,17 @@
 /**
- * The visualizer with a scripted model: anyone can watch the harness work, with no API key and
- * nothing real booked or sent. Each scenario plays a fixed script; the harness itself is the real
- * one, running real turns, real ledger moves and real timers.
+ * The visualizer, in one of two modes. Either way the harness is the real one, running real turns,
+ * real ledger moves and real timers, against fake services, so nothing real is booked or sent.
  *
- *   npm run demo    then open http://localhost:3000/ui
+ *   npm run demo        scripted: model answers come from a fixed script. No API call, no key.
+ *   npm run demo:live   live: every model call goes to a real model, chosen by PROVIDER and MODEL
+ *                       (see src/model/choose.ts). Costs money, except on a free OpenRouter model.
+ *
+ * Then open http://localhost:3000/ui
  */
 import { DEFAULT_PACKS, type FakeServices, fakeServices } from "./domains";
 import { Harness } from "./harness";
 import type { ModelPort, ModelRequest, ModelResponse } from "./model/model";
+import { modelFromEnv } from "./model/choose";
 import { ScriptedModel, call, json, say } from "./model/scripted";
 import { buildServer } from "./server";
 
@@ -106,7 +110,17 @@ const SCENARIOS: Record<string, Scenario> = {
   },
 };
 
-const model = new DemoModel();
+const LIVE = process.env.DEMO_MODE === "live";
+let model: ModelPort;
+const scripted = new DemoModel();
+try {
+  model = LIVE ? modelFromEnv() : scripted;
+} catch (error) {
+  console.error(`Can't start the live demo: ${(error as Error).message}`);
+  console.error("Claude:     ant auth login   (or set ANTHROPIC_API_KEY), then npm run demo:live");
+  console.error("OpenRouter: set OPENROUTER_API_KEY, then PROVIDER=openrouter npm run demo:live");
+  process.exit(1);
+}
 let services = fakeServices();
 const harness = new Harness({ dbPath: ":memory:", model, packs: DEFAULT_PACKS, services, clock, log: () => {} });
 
@@ -116,15 +130,24 @@ let current: { name: string; owner: string; followUps: string[]; replied: Set<st
 const app = buildServer(harness, { owners: { "demo-token-not-for-real-use": "nobody" }, ui: "public" });
 
 app.get("/v1/demo/scenarios", async () => ({
+  mode: LIVE ? "live" : "scripted",
+  model: model.name,
   scenarios: Object.entries(SCENARIOS).map(([name, s]) => ({ name, title: s.title, about: s.about })),
-  current: current && { ...current, replied: undefined, about: SCENARIOS[current.name]!.about, title: SCENARIOS[current.name]!.title },
+  current: current && {
+    ...current,
+    replied: undefined,
+    about: SCENARIOS[current.name]?.about ?? "Your own conversation with Kid.",
+    title: SCENARIOS[current.name]?.title ?? "Free chat",
+  },
 }));
 
 app.post<{ Params: { name: string } }>("/v1/demo/scenarios/:name", async (request, reply) => {
   const scenario = SCENARIOS[request.params.name];
   if (!scenario) return reply.code(404).send({ error: "no such scenario" });
-  model.script = new ScriptedModel();
-  scenario.script(model.script);
+  if (!LIVE) {
+    scripted.script = new ScriptedModel();
+    scenario.script(scripted.script);
+  }
   // Each run gets its own person, so runs never mix; the services are shared fakes, reset here.
   Object.assign(services, fakeServices());
   scenario.setup?.(services);
@@ -132,6 +155,19 @@ app.post<{ Params: { name: string } }>("/v1/demo/scenarios/:name", async (reques
   current = { name: request.params.name, owner, followUps: [...(scenario.followUps ?? [])], replied: new Set() };
   harness.receiveMessage({ ownerId: owner, messageId: "m0", text: scenario.message });
   return { owner };
+});
+
+/** Live mode only: say anything. A script can't answer what it didn't expect. */
+app.post<{ Body: { text?: string } }>("/v1/demo/say", async (request, reply) => {
+  const text = String(request.body?.text ?? "").trim().slice(0, 2000);
+  if (!LIVE) return reply.code(409).send({ error: "typing works in live mode: npm run demo:live" });
+  if (!text) return reply.code(400).send({ error: "say something" });
+  if (!current) {
+    Object.assign(services, fakeServices());
+    current = { name: "free", owner: `demo_${++run}`, followUps: [], replied: new Set() };
+  }
+  harness.receiveMessage({ ownerId: current.owner, messageId: `say${Date.now()}`, text });
+  return { sent: text };
 });
 
 app.post("/v1/demo/follow-up", async (_request, reply) => {
@@ -153,7 +189,7 @@ app.post<{ Body: { ms: number } }>("/v1/demo/skip", async (request) => {
 /** The clock of the harness: fire timers, run turns, and play outside replies. */
 setInterval(() => {
   if (current) {
-    const scenario = SCENARIOS[current.name]!;
+    const scenario = SCENARIOS[current.name] ?? { replies: {} as Record<string, string> };
     for (const sent of services.messaging.sent.values()) {
       const text = scenario.replies?.[sent.threadId];
       if (text && !current.replied.has(sent.threadId)) {
@@ -167,4 +203,4 @@ setInterval(() => {
 }, 200);
 
 await app.listen({ port, host: "127.0.0.1" });
-console.log(`Demo running: open http://localhost:${port}/ui`);
+console.log(`Demo running (${LIVE ? `live, ${model.name}` : "scripted, no model calls"}): open http://localhost:${port}/ui`);
