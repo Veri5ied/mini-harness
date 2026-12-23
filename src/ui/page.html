@@ -389,11 +389,13 @@
       return el("div", { class: "box" }, [el("div", { class: "top" }, [el("code", { text: a.tool }), el("span", { class: "state s-" + a.state, text: a.state })]), el("div", { class: "faint mono", style: "margin-top:4px", text: args(a.args) })]);
     }), "Nothing has changed the world.");
   }
+  var TZ = (Intl.DateTimeFormat().resolvedOptions().timeZone) || "";
   var TASK_WORDS = { failed: "couldn't do", cancelled: "cancelled", waiting: "waiting", active: "working", done: "done" };
   var TIMER = { reconcile: "check the last step", give_up: "give up waiting", "continue": "next turn" };
   function drawTimers(s) {
     fill("timers", s.timers.map(function (t) {
-      return el("div", { class: "timer" + (t.fired ? " fired" : "") }, [el("span", { text: TIMER[t.kind] || t.kind }), t.fired ? el("span", { text: "fired" }) : el("span", { "data-fire": t.fireAt, text: "" })]);
+      var what = t.kind === "reminder" ? "⏰ " + t.label : TIMER[t.kind] || t.kind;
+      return el("div", { class: "timer" + (t.fired ? " fired" : "") }, [el("span", { text: what }), t.fired ? el("span", { text: t.kind === "reminder" ? "sent" : "fired" }) : el("span", { "data-fire": t.fireAt, text: "" })]);
     }), "None set.");
   }
   function drawTrace(s) {
@@ -417,7 +419,7 @@
     if (!play || !play.model) return openPicker();
     if (!text) return;
     input.value = ""; grow();
-    post("/v1/play/say", { text: text });
+    post("/v1/play/say", { text: text, timeZone: TZ });
   }
   document.getElementById("new").addEventListener("click", function () { post("/v1/play/new").then(loadPlay); });
 
@@ -432,7 +434,7 @@
       document.getElementById("provider").textContent = !p.model ? "" : ({ openrouter: "OpenRouter", anthropic: "Anthropic", chain: "with fallbacks" }[p.provider] || p.provider) + (p.keyFrom === "browser" ? " · your key" : "");
       if (changed) { seen = {}; openKeys = {}; }
       fill("suggest", p.suggestions.map(function (sg) {
-        return el("button", { title: sg.shows, text: sg.label, onclick: function () { if (!play.model) return openPicker(); post("/v1/play/say", { suggestion: sg.name }); } });
+        return el("button", { title: sg.shows, text: sg.label, onclick: function () { if (!play.model) return openPicker(); post("/v1/play/say", { suggestion: sg.name, timeZone: TZ }); } });
       }), "");
       grow();
       // No model on the server (it restarted, or started with no key): bring back this browser's choice.

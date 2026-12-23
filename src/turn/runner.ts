@@ -27,6 +27,8 @@ export interface Deps {
   services: Services;
   tracer: Tracer;
   clock: Clock;
+  /** The person's IANA time zone. */
+  timeZoneOf: (ownerId: string) => string;
 }
 
 export interface TurnState {

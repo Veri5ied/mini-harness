@@ -54,6 +54,11 @@ export function snapshot(harness: Harness, ownerId?: string) {
   const timers = db
     .all(`SELECT key, kind, fire_at, fired_at FROM timers ${inTasks} ORDER BY fire_at`, ...taskIds)
     .map((r) => ({ key: String(r.key), kind: String(r.kind), fireAt: String(r.fire_at), fired: r.fired_at != null }));
+  // Reminders are timers the person set: they show beside the harness's own.
+  const reminders = db
+    .all(`SELECT id, text, fire_at, sent_at FROM reminders ${owner ? `${owner} AND` : "WHERE"} cancelled_at IS NULL ORDER BY fire_at DESC LIMIT 10`, ...args)
+    .map((r) => ({ key: String(r.id), kind: "reminder", label: String(r.text), fireAt: String(r.fire_at), fired: r.sent_at != null }));
+  timers.push(...reminders.reverse());
 
   const turnIds = db
     .all(

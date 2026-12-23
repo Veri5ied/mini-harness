@@ -1,3 +1,4 @@
+import { localOf, spoken } from "../core/time";
 import { rememberedForModel } from "./memoryView";
 import { MAX_MEMORY_FACTS_IN_CONTEXT } from "../core/limits";
 import type { InboxItem, Task } from "../core/types";
@@ -124,10 +125,11 @@ function closeInterrupted(task: Task, deps: Deps): void {
 function turnNote(task: Task, deps: Deps): string {
   const memory = deps.stores.memory.current(task.ownerId, MAX_MEMORY_FACTS_IN_CONTEXT);
   const { targets: _targets, ...facts } = task.facts;
-  const targets = targetsOf(task).map((t) => `${t.id} (${t.kind}: ${t.label})`).join(", ");
+  // Pages are many and already in the tool results; the note lists people and places to act on.
+  const targets = targetsOf(task).filter((t) => t.kind !== "page").map((t) => `${t.id} (${t.kind}: ${t.label})`).join(", ");
   return [
     `[harness] Turn note.`,
-    `Now: ${deps.clock.now().toISOString()}`,
+    `Now: ${spoken(deps.clock.now(), deps.timeZoneOf(task.ownerId))} in ${deps.timeZoneOf(task.ownerId)}, the person's time zone (local ${localOf(deps.clock.now(), deps.timeZoneOf(task.ownerId))}; UTC ${deps.clock.now().toISOString()})`,
     `Task: ${task.title} (${task.id}). ${task.checks.length ? `It is done when these facts exist: ${task.checks.join(", ")}.` : "It is done when you finish the work."}`,
     `Known facts: ${Object.keys(facts).length ? JSON.stringify(facts) : "none yet"}`,
     `People and things you may act on: ${targets || "none yet; search first"}`,

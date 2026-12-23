@@ -96,6 +96,19 @@ CREATE TABLE IF NOT EXISTS memory (
   source_task_id TEXT
 );
 
+-- Reminders the harness sends itself at their time, with no model call (decision 0022).
+CREATE TABLE IF NOT EXISTS reminders (
+  id TEXT PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,
+  owner_id TEXT NOT NULL,
+  task_id TEXT,
+  text TEXT NOT NULL,
+  fire_at TEXT NOT NULL,
+  sent_at TEXT,
+  cancelled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS reminders_due ON reminders(sent_at, cancelled_at, fire_at);
+
 -- A crisis message puts the person in care for a while (decision 0020). Nothing they said is kept.
 CREATE TABLE IF NOT EXISTS care (
   owner_id TEXT PRIMARY KEY,

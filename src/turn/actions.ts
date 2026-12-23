@@ -28,7 +28,10 @@ const resultOf = (use: { id: string }, content: string, isError = false): ToolRe
 });
 
 function contextFor(task: Task, deps: Deps, idempotencyKey: string): ToolContext {
-  return { task, clock: deps.clock, services: deps.services, memory: deps.stores.memory, idempotencyKey };
+  const said = deps.stores.conversation
+    .messages(task.id)
+    .flatMap((m) => (m.role === "user" && typeof m.content === "string" && !m.content.startsWith("[harness]") ? [m.content] : []));
+  return { task, clock: deps.clock, services: deps.services, memory: deps.stores.memory, idempotencyKey, timeZone: deps.timeZoneOf(task.ownerId), said };
 }
 
 /** Facts and targets from a tool go on the task; targets merge by id. */

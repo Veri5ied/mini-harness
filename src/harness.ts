@@ -26,7 +26,11 @@ export interface HarnessOptions {
   clock: Clock;
   sender?: Sender;
   log?: (event: Record<string, unknown>) => void;
+  /** Each person's IANA time zone. Defaults to DEFAULT_TIME_ZONE, then Africa/Lagos. */
+  timeZoneOf?: (ownerId: string) => string;
 }
+
+const DEFAULT_TIME_ZONE = process.env.DEFAULT_TIME_ZONE ?? "Africa/Lagos";
 
 /** Turns that crash this many times in a row fail the task instead of retrying forever. */
 const MAX_CRASHES_IN_A_ROW = 3;
@@ -44,7 +48,17 @@ export class Harness {
     this.stores = storesOf(db, options.clock);
     this.tracer = new Tracer(db, options.clock);
     this.tools = new ToolRegistry(options.packs);
-    this.deps = { stores: this.stores, model: options.model, tools: this.tools, services: options.services, tracer: this.tracer, clock: options.clock };
+    // Built-in services run on the harness's own database, so they are always connected (decision 0022).
+    const services = { reminders: this.stores.reminders, ...options.services };
+    this.deps = {
+      stores: this.stores,
+      model: options.model,
+      tools: this.tools,
+      services,
+      tracer: this.tracer,
+      clock: options.clock,
+      timeZoneOf: options.timeZoneOf ?? (() => DEFAULT_TIME_ZONE),
+    };
     this.steps = { triage: triageStep(this.tools), context, agent_loop: agentLoop, exit };
   }
 
@@ -97,6 +111,7 @@ export class Harness {
     this.ticking = true;
     try {
       this.fireTimers();
+      this.sendReminders();
       let turns = 0;
       for (const key of this.workKeys()) if (await this.runKey(key)) turns++;
       await this.deliver();
@@ -110,6 +125,16 @@ export class Harness {
   async settle(maxTicks = 20): Promise<void> {
     for (let i = 0; i < maxTicks; i++) if ((await this.tick()).turns === 0) return;
     throw new Error(`still busy after ${maxTicks} ticks`);
+  }
+
+  /** Each due reminder goes out once, in the harness's own words, with no model call. */
+  private sendReminders(): void {
+    for (const r of this.stores.reminders.due()) {
+      this.stores.db.tx(() => {
+        this.stores.outbox.enqueue({ key: `reminder:${r.id}`, ownerId: r.ownerId, taskId: null, text: WORDS.reminder(r.text) });
+        this.stores.reminders.markSent(r.id);
+      });
+    }
   }
 
   private fireTimers(): void {

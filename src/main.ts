@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { systemClock } from "./core/util";
 import { packsFor } from "./domains";
+import { HttpPageReader } from "./domains/httpPage";
 import { OpenRouterWeb } from "./domains/openrouterWeb";
 import { Harness, type Sender } from "./harness";
 import { modelFromEnv } from "./model/choose";
@@ -34,6 +35,7 @@ const consoleSender: Sender = {
  * its tools only then. Web search runs on OpenRouter; WEB_MODEL picks the model that reads the pages.
  */
 const services = {
+  page: new HttpPageReader(),
   ...(env.OPENROUTER_API_KEY ? { web: new OpenRouterWeb({ apiKey: env.OPENROUTER_API_KEY, model: env.WEB_MODEL ?? "openai/gpt-4.1-mini" }) } : {}),
 };
 const packs = packsFor(services);

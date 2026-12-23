@@ -13,6 +13,7 @@ export const WORDS = {
   unreachable: () => "I can't reach my model right now, so I couldn't act on that message. Please send it again in a little while.",
   crashed: (title: string) => `Something went wrong on my side with "${title}", so I've stopped it.`,
   done: () => "Done.",
+  reminder: (text: string) => `⏰ Reminder: ${text}`,
   triageUnclear: () => "Sorry, I didn't follow that. Could you say it another way?",
   notKept: (refused: { refused: "secret" | "instruction"; value: string }[]) =>
     [

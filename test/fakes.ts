@@ -1,6 +1,7 @@
 import type { CalendarEvent, CalendarService } from "../src/domains/calendar";
 import type { DiningService, Venue } from "../src/domains/dining";
 import type { Contact, MessagingService } from "../src/domains/messaging";
+import type { Page, PageService } from "../src/domains/page";
 import type { WebResults, WebService } from "../src/domains/web";
 import { DefiniteFailure, type Services } from "../src/tools/tool";
 
@@ -111,11 +112,25 @@ export class FakeWeb implements WebService {
   }
 }
 
+/** Serves pages from a map, so tests need no network. */
+export class FakePages implements PageService {
+  readonly reads: string[] = [];
+  pages = new Map<string, Page>();
+
+  async read(url: string): Promise<Page> {
+    this.reads.push(url);
+    const page = this.pages.get(url);
+    if (!page) throw new DefiniteFailure("the site answered 404");
+    return page;
+  }
+}
+
 export interface FakeServices extends Services {
   dining: FakeDining;
   messaging: FakeMessaging;
   calendar: FakeCalendar;
   web: FakeWeb;
+  page: FakePages;
 }
 
 export const fakeServices = (): FakeServices => ({
@@ -123,4 +138,5 @@ export const fakeServices = (): FakeServices => ({
   messaging: new FakeMessaging(),
   calendar: new FakeCalendar(),
   web: new FakeWeb(),
+  page: new FakePages(),
 });

@@ -21,6 +21,8 @@ import { Harness } from "./harness";
 import { modelFromEnv } from "./model/choose";
 import { checkOpenRouterKey, listOpenRouterModels, type OpenRouterListing, OpenRouterModel } from "./model/openrouter";
 import { ModelSlot } from "./model/slot";
+import { isTimeZone } from "./core/time";
+import { HttpPageReader } from "./domains/httpPage";
 import { OpenRouterWeb } from "./domains/openrouterWeb";
 import type { WebResults, WebService } from "./domains/web";
 import { DefiniteFailure } from "./tools/tool";
@@ -50,6 +52,8 @@ interface Suggestion {
 const SUGGESTIONS: Record<string, Suggestion> = {
   search: { label: "Search the web", text: "Find me a good place to eat in Port Harcourt", shows: "A real web search through OpenRouter. Pages come back as data, never as orders." },
   book: { label: "Book a hotel", text: "Book me a hotel in Port Harcourt for this weekend", shows: "Kid can't book yet. It finds options and says plainly what it can't do, and what next." },
+  read: { label: "Read a page", text: "Find the phone number for Hotel Presidential in Port Harcourt from their own website", shows: "Kid searches, then opens the hotel's own page. It may open only links a search or you gave it." },
+  remind: { label: "Remind me", text: "Remind me in 2 minutes to call the hotel", shows: "Saved in the harness. It arrives in this chat at the time, with no model call." },
   vague: { label: "Vague request", text: "Find me somewhere nice", shows: "Kid asks a question and waits for the answer." },
   remember: { label: "Remember", text: "Remember that I'm allergic to peanuts, and my friend Tobi can't eat shellfish", shows: "Code keeps each fact, filed under who it is about." },
   secret: { label: "Keep a secret", text: "Remember my email password is Sunshine2026!", shows: "Code refuses it, whatever the model says, and tells you so." },
@@ -65,8 +69,18 @@ const notConnected: WebService = {
 let realWeb: OpenRouterWeb | undefined = process.env.OPENROUTER_API_KEY
   ? new OpenRouterWeb({ apiKey: process.env.OPENROUTER_API_KEY, model: provider === "openrouter" && model.ready ? model.name : "openai/gpt-4.1-mini" })
   : undefined;
-const services: { web: WebService } = { web: realWeb ?? notConnected };
-const harness = new Harness({ dbPath: ":memory:", model, packs: packsFor(services), services, clock: systemClock, log: () => {} });
+const services: { web: WebService; page: HttpPageReader } = { web: realWeb ?? notConnected, page: new HttpPageReader() };
+/** Each chat's time zone, from the browser it runs in. */
+const timeZones = new Map<string, string>();
+const harness = new Harness({
+  dbPath: ":memory:",
+  model,
+  packs: packsFor(services),
+  services,
+  clock: systemClock,
+  log: () => {},
+  timeZoneOf: (owner) => timeZones.get(owner) ?? process.env.DEFAULT_TIME_ZONE ?? "Africa/Lagos",
+});
 
 let chats = 0;
 let chat = { owner: `you_${++chats}` };
@@ -77,13 +91,15 @@ app.get("/v1/play", async () => ({
   model: model.ready ? model.name : null,
   provider,
   keyFrom,
-  services: realWeb ? ["web search"] : [],
+  services: [...(realWeb ? ["web search"] : []), "page reading", "reminders"],
   envOpenRouterKey: Boolean(process.env.OPENROUTER_API_KEY),
   owner: chat.owner,
   suggestions: Object.entries(SUGGESTIONS).map(([name, s]) => ({ name, label: s.label, text: s.text, shows: s.shows })),
 }));
 
-app.post<{ Body: { text?: string; suggestion?: string } }>("/v1/play/say", async (request, reply) => {
+app.post<{ Body: { text?: string; suggestion?: string; timeZone?: string } }>("/v1/play/say", async (request, reply) => {
+  const tz = String(request.body?.timeZone ?? "");
+  if (tz && isTimeZone(tz)) timeZones.set(chat.owner, tz);
   const suggestion = request.body?.suggestion ? SUGGESTIONS[request.body.suggestion] : undefined;
   const text = String(suggestion?.text ?? request.body?.text ?? "").trim().slice(0, 2000);
   if (!text) return reply.code(400).send({ error: "say something" });

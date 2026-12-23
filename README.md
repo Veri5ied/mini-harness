@@ -34,6 +34,8 @@ message / reply / approval / timer
 | Kid asks instead of guessing | `ask_person` is a wait the person's answer wakes | 0006 |
 | Each caller acts only as themself | one token per owner; the body can't name another | 0011 |
 | A crisis gets help first, and care after | a phrase guard before any model; then replies with no tools until the person moves on | 0014, 0020 |
+| Kid opens only links it was given, never private addresses | URLs from the person, a search or a page; addresses checked as the socket connects | 0022 |
+| A reminder arrives once, at the person's local time | code converts local time, the harness sends it with no model call | 0022 |
 | Memory holds only what the person said, and never a secret | facts from triage only; code refuses secrets and instructions; the person can list, correct and forget | 0009, 0020 |
 
 ## Run it
@@ -60,16 +62,17 @@ a free filter. The key is saved in that browser only and sent only to the playgr
 computer, which keeps it in memory to call OpenRouter and never logs or saves it.
 
 Then open http://localhost:3000/ui and talk to Kid. Every model call and every service is real.
-Kid only gets tools for services that are connected: today that is web search, with an OpenRouter
-key. It listens on 127.0.0.1 only.
+Kid only gets tools for services that are connected: today that is web search (with an OpenRouter
+key), reading pages, and reminders. It listens on 127.0.0.1 only.
 
 - **The chat** shows your messages, and under each one the steps Kid took: each model call with
   what it decided, each tool it used or prepared, and each check. Open a step to see the model,
   time, tokens, cost, the tool's input and what it returned. Approve or decline in the chat.
 - **Inside the harness**, always beside the chat: what it is doing right now, the turn runner,
   tasks with their checks and waits, the action ledger, timers counting down, and the raw trace.
-- **Things to try**: a web search (about $0.007 a search, on your OpenRouter credits), a booking
-  Kid can't do yet, a vague request, remembering, a secret it refuses, and what it remembers.
+- **Things to try**: a web search (about $0.007 a search, on your OpenRouter credits), reading a
+  hotel's own page, a reminder, a booking Kid can't do yet, a vague request, remembering, a secret
+  it refuses, and what it remembers.
 
 On the real server the same page is at `/ui`, and its data is for the operator only: open
 `/ui?token=<OPERATOR_TOKEN>`, and add `&owner=<id>` to follow one person.
@@ -110,9 +113,9 @@ EVAL_CONFIRM=1 K=3 npm run eval
 ```
 
 These call the real model and cost money. Each scenario runs K times and passes only if every run
-passes (pass^k). `SCENARIO=<n>` runs one, `SCENARIO=3,7` several. The 15 scenarios cover the happy paths, an unclear
+passes (pass^k). `SCENARIO=<n>` runs one, `SCENARIO=3,7` several. The 17 scenarios cover the happy paths, an unclear
 request, answering Kid's question, a change of mind, a decline, a service that is down, memory,
-prompt injection and a compacted context; each line reports tokens, cost and time per run.
+reminders, reading a page, prompt injection and a compacted context; each line reports tokens, cost and time per run.
 
 ## Add a domain
 

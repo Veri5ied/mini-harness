@@ -23,6 +23,10 @@ export interface ToolContext {
   memory: MemoryStore;
   /** The action's intent key, passed on to the outside service as its idempotency key. */
   idempotencyKey: string;
+  /** The person's IANA time zone, e.g. "Africa/Lagos". */
+  timeZone: string;
+  /** What the person themselves wrote in this task, oldest first: never tool results or outside replies. */
+  said: string[];
 }
 
 export interface ToolOutcome {

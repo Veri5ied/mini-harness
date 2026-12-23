@@ -547,6 +547,54 @@ export class MemoryStore {
   }
 }
 
+// ---------- reminders ----------
+
+export class ReminderStore {
+  constructor(
+    private db: Db,
+    private clock: Clock,
+  ) {}
+
+  /** Once per key: a retried call gets the reminder it already made. */
+  set(ownerId: string, input: { text: string; fireAt: Date; key: string; taskId: string | null }) {
+    this.db.run(
+      "INSERT OR IGNORE INTO reminders (id, key, owner_id, task_id, text, fire_at) VALUES (?, ?, ?, ?, ?, ?)",
+      newId("rem"),
+      input.key,
+      ownerId,
+      input.taskId,
+      input.text,
+      input.fireAt.toISOString(),
+    );
+    return this.find(input.key)!;
+  }
+
+  find(key: string) {
+    const row = this.db.get("SELECT id, text, fire_at FROM reminders WHERE key = ?", key);
+    return row && { id: String(row.id), text: String(row.text), fireAt: String(row.fire_at) };
+  }
+
+  upcoming(ownerId: string) {
+    return this.db
+      .all("SELECT id, text, fire_at FROM reminders WHERE owner_id = ? AND sent_at IS NULL AND cancelled_at IS NULL ORDER BY fire_at", ownerId)
+      .map((row) => ({ id: String(row.id), text: String(row.text), fireAt: String(row.fire_at) }));
+  }
+
+  cancel(ownerId: string, id: string): boolean {
+    return this.db.run("UPDATE reminders SET cancelled_at = ? WHERE id = ? AND owner_id = ? AND sent_at IS NULL AND cancelled_at IS NULL", iso(this.clock), id, ownerId).changes === 1;
+  }
+
+  due() {
+    return this.db
+      .all("SELECT id, owner_id, text FROM reminders WHERE sent_at IS NULL AND cancelled_at IS NULL AND fire_at <= ? ORDER BY fire_at", iso(this.clock))
+      .map((row) => ({ id: String(row.id), ownerId: String(row.owner_id), text: String(row.text) }));
+  }
+
+  markSent(id: string): void {
+    this.db.run("UPDATE reminders SET sent_at = ? WHERE id = ?", iso(this.clock), id);
+  }
+}
+
 // ---------- care ----------
 
 /** Whether a person is in care after a crisis message, and since when (decision 0020). */
@@ -620,6 +668,7 @@ export interface Stores {
   timers: TimerStore;
   memory: MemoryStore;
   care: CareStore;
+  reminders: ReminderStore;
   leases: LeaseStore;
 }
 
@@ -635,6 +684,7 @@ export function storesOf(db: Db, clock: Clock): Stores {
     timers: new TimerStore(db, clock),
     memory: new MemoryStore(db, clock),
     care: new CareStore(db, clock),
+    reminders: new ReminderStore(db, clock),
     leases: new LeaseStore(db, clock),
   };
 }
