@@ -18,6 +18,14 @@ import { FetchPageReader } from "./fetchPage";
 
 export interface Env {
   KID: DurableObjectNamespace<Kid>;
+  GATE: DurableObjectNamespace;
+  /** "on" lets anyone start their own Kid from the front page (decision 0027). */
+  OPEN_SIGNUP?: string;
+  /** New people a day, in all and from one network. */
+  SIGNUPS_PER_DAY?: string;
+  SIGNUPS_PER_NETWORK?: string;
+  /** Requests one person may make a day, so nobody uses up the shared free quota. */
+  REQUESTS_PER_PERSON?: string;
   INVITE_SECRET: string;
   /** Seals each person's own OpenRouter key before it is stored (decision 0026). */
   KEY_SECRET: string;
@@ -47,6 +55,8 @@ export class Kid extends DurableObject<Env> {
   private person = "";
   private timeZone: string;
   private apiKey = "";
+  /** Today's requests: counted in memory and saved every 50, so counting costs few writes. */
+  private used = { day: "", n: 0 };
   private modelId = "";
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -92,6 +102,15 @@ export class Kid extends DurableObject<Env> {
       this.person = person;
       await this.ctx.storage.put("person", person);
     }
+    const day = new Date().toISOString().slice(0, 10);
+    if (this.used.day !== day) {
+      const saved = await this.ctx.storage.get<{ day: string; n: number }>("used");
+      this.used = saved?.day === day ? saved : { day, n: 0 };
+    }
+    this.used.n++;
+    if (this.used.n % 50 === 0) await this.ctx.storage.put("used", this.used);
+    const limit = Number(this.env.REQUESTS_PER_PERSON ?? 8000);
+    if (this.used.n > limit) return Response.json({ error: "You've reached today's limit on this free Kid. It resets at midnight UTC." }, { status: 429 });
     const url = new URL(request.url);
     const body = request.method === "POST" ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
 

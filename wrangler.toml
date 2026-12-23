@@ -10,15 +10,28 @@ rules = [{ type = "Text", globs = ["**/*.html"], fallthrough = true }]
 [vars]
 # Each person adds their own OpenRouter key and picks a model in the page (decision 0026).
 DEFAULT_TIME_ZONE = "Africa/Lagos"
+# Anyone may start their own Kid from the front page (decision 0027). "off" for invites only.
+OPEN_SIGNUP = "on"
+SIGNUPS_PER_DAY = "200"
+SIGNUPS_PER_NETWORK = "5"
+REQUESTS_PER_PERSON = "8000"
 
 [[durable_objects.bindings]]
 name = "KID"
 class_name = "Kid"
 
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
 # SQLite-backed Durable Objects: the only kind on the Workers Free plan.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Kid"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Gate"]
 
 [observability]
 enabled = true
