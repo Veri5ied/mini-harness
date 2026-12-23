@@ -17,7 +17,8 @@ export type LoopStop =
   | { kind: "waiting"; wait: Wait }
   | { kind: "unknown"; actionId: string }
   | { kind: "budget" }
-  | { kind: "failed"; reason: string };
+  | { kind: "failed"; reason: string }
+  | { kind: "cannot"; reason: string; found: string };
 
 export interface Deps {
   stores: Stores;

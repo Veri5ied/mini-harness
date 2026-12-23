@@ -97,5 +97,7 @@ async function answer(uses: ToolUse[], state: TurnState, deps: Deps): Promise<Lo
   if (approvalIds.length) return { kind: "approval", approvalIds };
   const wait = ordered.find((e) => e.wait)?.wait;
   if (wait) return { kind: "waiting", wait };
+  const cannot = ordered.find((e) => e.cannot)?.cannot;
+  if (cannot) return { kind: "cannot", ...cannot };
   return undefined;
 }

@@ -40,6 +40,8 @@ export interface ToolOutcome {
   wait?:
     | { kind?: "external_reply"; for: string; subscription: NonNullable<Wait["subscription"]>; giveUpAfterMs: number }
     | { kind: "person"; for: string; question: string; giveUpAfterMs: number };
+  /** Ends the task as not done: why, and what was found that the person can still use. */
+  cannot?: { reason: string; found: string };
 }
 
 export interface FactSpec {
@@ -178,4 +180,28 @@ const askPerson: Tool<z.infer<typeof askInput>> = {
   },
 };
 
-export const CORE_PACK: DomainPack = { name: "core", tools: [askPerson] };
+const cannotInput = z.strictObject({
+  reason: z.string().min(1).max(300).describe("Why it can't be done, in a short clause, e.g. \"I have no way to book hotels\"."),
+  found: z.string().max(4000).describe("What you found that the person can still use, such as options or contacts. Empty if nothing."),
+});
+
+/**
+ * Saying "I can't" is a tool, not a sentence (decision 0018). It ends the task as not done, and
+ * the harness, not the model, says so first; what was found follows. A model that only claims
+ * success never reaches the person, so this is the one way Kid's own findings survive a task that
+ * can't finish.
+ */
+const cannotDo: Tool<z.infer<typeof cannotInput>> = {
+  name: "cannot_do",
+  description:
+    "Use when the request can't be done with your tools (for example nothing here can book that kind of thing), or the world said no. Say why and what you found, then stop. Never claim something is done that a tool did not do.",
+  input: cannotInput,
+  kind: "read",
+  approval: "never",
+  external: false,
+  async run(input) {
+    return { content: "Noted. Stop here; the person will be told.", cannot: { reason: input.reason, found: input.found } };
+  },
+};
+
+export const CORE_PACK: DomainPack = { name: "core", tools: [askPerson, cannotDo] };

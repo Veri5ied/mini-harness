@@ -16,6 +16,7 @@ export interface UseEffect {
   approvalId?: string;
   wait?: Wait;
   unknownActionId?: string;
+  cannot?: { reason: string; found: string };
 }
 
 const clip = (text: string) => (text.length > MAX_TOOL_RESULT_CHARS ? `${text.slice(0, MAX_TOOL_RESULT_CHARS)}\n[cut]` : text);
@@ -82,7 +83,7 @@ export async function runUse(use: ToolUse, state: TurnState, deps: Deps): Promis
         const outcome = await tool.run(parsed.data, contextFor(task, deps, use.id));
         apply(task.id, outcome, deps);
         const wait = outcome.isError ? undefined : waitOf(outcome, deps, use.id);
-        return { result: resultOf(use, outcome.content, outcome.isError), ...(wait ? { wait } : {}) };
+        return { result: resultOf(use, outcome.content, outcome.isError), ...(wait ? { wait } : {}), ...(outcome.cannot ? { cannot: outcome.cannot } : {}) };
       } catch (error) {
         return { result: resultOf(use, `The tool failed: ${(error as Error).message}`, true) };
       }

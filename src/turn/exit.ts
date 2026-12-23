@@ -78,6 +78,13 @@ export const exit: LoopStep = {
       case "failed":
         return fail(task, stop.reason, deps);
 
+      case "cannot": {
+        // The harness's words first; then what Kid found, which is still worth having.
+        const end = fail(task, stop.reason.replace(/[.\s]+$/, ""), deps);
+        if (stop.found.trim()) tell(`found:${task.id}`, stop.found.trim());
+        return end;
+      }
+
       case "plan_finished": {
         const missing = task.checks.filter((fact) => task.facts[fact] == null);
         if (missing.length === 0) {
@@ -115,6 +122,8 @@ export const exit: LoopStep = {
           state.stop = undefined;
           return { kind: "next", to: "agent_loop" };
         }
+        // Kid's own last words are not passed on here: a model that only claims success would be
+        // believed (decision 0007). A task that never needed this check shouldn't have had it.
         // The person reads this, so say what never happened in words, not the fact's name.
         const meaning = (name: string) => deps.tools.facts().find((f) => f.name === name)?.meaning ?? name;
         return fail(task, `it never got to where ${missing.map(meaning).join(", and ")}`, deps);
