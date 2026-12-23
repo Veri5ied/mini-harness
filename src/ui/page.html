@@ -525,7 +525,8 @@
       document.getElementById("model").textContent = p.model || "Choose a model";
       input.placeholder = p.model ? "Ask Kid anything" : "Choose a model to start";
       // Short in the bar; the whole list and the whole place name on hover.
-      document.getElementById("pill-text").textContent = p.services.length ? p.services.length + " real services" : "no services connected";
+      var SHORT = { "web search": "Search", pages: "Pages", maps: "Maps", weather: "Weather", currency: "Money", reminders: "Reminders", lists: "Lists", calculator: "Maths" };
+      document.getElementById("pill-text").textContent = p.services.length ? p.services.map(function (n) { return SHORT[n] || n; }).join(" · ") : "no services connected";
       document.getElementById("pill").title = p.services.length ? "Real, connected services: " + p.services.join(", ") + ". Nothing here is a stand-in." : "No services are connected yet.";
       if (p.near) showPlace(p.near);
       if (!asked) shareLocation();
