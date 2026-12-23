@@ -141,3 +141,14 @@ describe("the OpenRouter model when the provider is busy", () => {
     expect(calls).toBe(1);
   });
 });
+
+describe("the OpenRouter model's errors", () => {
+  it("say the provider's own reason", async () => {
+    const fn = (async () =>
+      new Response(JSON.stringify({ error: { code: 400, message: "Provider returned error", metadata: { provider_name: "Z.AI", raw: "glm-5.3:free is temporarily rate-limited upstream" } } }), { status: 400 })) as unknown as typeof fetch;
+    const ask = { purpose: "agent" as const, system: "s", messages: [{ role: "user" as const, content: "hi" }] };
+    await expect(new OpenRouterModel({ apiKey: "k", fetch: fn }).complete(ask)).rejects.toThrow(
+      "OpenRouter 400: Provider returned error (Z.AI: glm-5.3:free is temporarily rate-limited upstream)",
+    );
+  });
+});

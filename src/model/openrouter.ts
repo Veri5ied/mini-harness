@@ -25,7 +25,7 @@ interface ChatResponse {
   choices?: {
     finish_reason?: string | null;
     message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] };
-    error?: { code?: number; message?: string };
+    error?: { code?: number; message?: string; metadata?: { raw?: unknown; provider_name?: string } };
   }[];
   usage?: {
     prompt_tokens?: number;
@@ -33,10 +33,18 @@ interface ChatResponse {
     prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
     cost?: number;
   };
-  error?: { code?: number; message?: string };
+  error?: { code?: number; message?: string; metadata?: { raw?: unknown; provider_name?: string } };
 }
 
 const STOP: Record<string, string> = { tool_calls: "tool_use", stop: "end_turn", length: "max_tokens", content_filter: "refusal" };
+
+/** OpenRouter puts the provider's own reason in metadata.raw, e.g. "rate-limited upstream". */
+function detailOf(failure: { metadata?: { raw?: unknown; provider_name?: string } } | undefined): string {
+  const raw = failure?.metadata?.raw;
+  if (raw == null) return "";
+  const text = (typeof raw === "string" ? raw : JSON.stringify(raw)).slice(0, 200);
+  return ` (${failure?.metadata?.provider_name ? `${failure.metadata.provider_name}: ` : ""}${text})`;
+}
 
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 const TRANSIENT_RETRIES = 2;
@@ -91,7 +99,7 @@ export class OpenRouterModel implements ModelPort {
       const failure = data.error ?? data.choices?.[0]?.error;
       if (res.ok && !failure) break;
       const code = Number(failure?.code ?? res.status);
-      if (!RETRYABLE.has(code) || attempt >= TRANSIENT_RETRIES) throw new Error(`OpenRouter ${failure?.code ?? res.status}: ${failure?.message ?? res.statusText}`);
+      if (!RETRYABLE.has(code) || attempt >= TRANSIENT_RETRIES) throw new Error(`OpenRouter ${failure?.code ?? res.status}: ${failure?.message ?? res.statusText}${detailOf(failure)}`);
       const asked = Number(res.headers.get("retry-after"));
       await this.sleep(Math.min(asked > 0 ? asked * 1000 : 1000 * 2 ** attempt, 20_000));
     }
