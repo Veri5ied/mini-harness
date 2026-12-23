@@ -43,10 +43,17 @@ export interface SavedSpan {
 export class Tracer {
   private current = new AsyncLocalStorage<string>();
 
+  /** Spans still running, for the visualizer. Saved spans are only written when they end. */
+  private open = new Map<string, { spanId: string; turnId: string; parentId: string | null; name: string; attrs: Record<string, unknown>; startedAt: string }>();
+
   constructor(
     private db: Db,
     private clock: Clock,
   ) {}
+
+  running() {
+    return [...this.open.values()];
+  }
 
   async span<T>(turnId: string, name: string, attrs: Record<string, unknown>, fn: (span: Span) => Promise<T>): Promise<T> {
     const id = newId("span");
@@ -54,6 +61,7 @@ export class Tracer {
     const all = { ...attrs };
     const startedAt = this.clock.now().toISOString();
     const span: Span = { id, set: (more) => Object.assign(all, more) };
+    this.open.set(id, { spanId: id, turnId, parentId, name, attrs: all, startedAt });
     let status = "ok";
     try {
       return await this.current.run(id, () => fn(span));
@@ -62,6 +70,7 @@ export class Tracer {
       all["error.type"] = error instanceof Error ? error.name : "unknown";
       throw error;
     } finally {
+      this.open.delete(id);
       this.db.run(
         "INSERT INTO spans (span_id, turn_id, parent_id, name, attrs, status, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         id,
@@ -77,7 +86,7 @@ export class Tracer {
   }
 
   forTurn(turnId: string): SavedSpan[] {
-    return this.db.all("SELECT * FROM spans WHERE turn_id = ? ORDER BY started_at, rowid", turnId).map((row) => ({
+    return this.db.all("SELECT * FROM spans WHERE turn_id = ? ORDER BY started_at, ended_at DESC, rowid", turnId).map((row) => ({
       spanId: String(row.span_id),
       parentId: row.parent_id == null ? null : String(row.parent_id),
       name: String(row.name),

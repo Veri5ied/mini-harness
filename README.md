@@ -43,6 +43,26 @@ npm install
 npm test
 ```
 
+## Watch it run
+
+```bash
+npm run demo
+```
+
+Then open http://localhost:3000/ui. The demo runs the real harness with a scripted model, so it
+needs no API key and books nothing. Pick a scenario: book a table, lost answer, prompt injection,
+change of mind, asks first, or crisis guard. You see:
+
+- the turn runner, with the step running now lit, and each model and tool call
+- every turn as a timeline of its spans
+- the chat as the person sees it, with Approve and Decline buttons
+- tasks with their checks and waits, the action ledger, and timers
+
+The skip buttons move the harness clock forward, so reconcile timers fire and waits give up.
+
+On the real server the same page is at `/ui`, and its data is for the operator only: open
+`/ui?token=<OPERATOR_TOKEN>`, and add `&owner=<id>` to follow one person.
+
 To run the server against Claude (it uses fake services, so nothing real is booked or sent):
 
 ```bash
@@ -95,6 +115,9 @@ src/
 ├── domains/     memory, messaging, dining, calendar
 ├── turn/        the turn runner and its four loop steps
 ├── trace/       spans with OpenTelemetry GenAI names
+├── safety/      guards that run before the model
+├── ui/          the live view: state snapshot and one static page
+├── demo.ts      the live view with a scripted model
 ├── harness.ts   inbox, timers, leases, crash recovery, delivery
 ├── server.ts    the Fastify API
 └── main.ts      wiring for local runs

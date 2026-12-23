@@ -2,6 +2,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Harness } from "./harness";
+import { snapshot } from "./ui/snapshot";
+import { UI_PAGE } from "./ui/page";
 
 export interface ServerOptions {
   /**
@@ -14,6 +16,11 @@ export interface ServerOptions {
   /** Secret for webhook signatures (X-Hub-Signature-256, as WhatsApp sends). */
   webhookSecret?: string;
   logger?: boolean;
+  /**
+   * The visualizer at /ui. "operator": its state needs the operator token (a real deployment).
+   * "public": no token, for the local demo only, which holds no real data.
+   */
+  ui?: "operator" | "public";
 }
 
 const messageBody = z.strictObject({ messageId: z.string().min(1), text: z.string().min(1).max(4000) });
@@ -49,6 +56,8 @@ export function buildServer(harness: Harness, options: ServerOptions): FastifyIn
 
   app.addHook("onRequest", async (request, reply) => {
     if (request.url === "/healthz" || request.url.startsWith("/v1/webhooks/")) return;
+    if (options.ui && (request.url === "/ui" || request.url.startsWith("/ui?"))) return;
+    if (options.ui === "public" && (request.url.startsWith("/v1/ui/") || request.url.startsWith("/v1/demo/"))) return;
     const given = request.headers.authorization ?? "";
     // Compare against every token, so the time taken says nothing about which one nearly matched.
     let owner: string | undefined;
@@ -105,6 +114,14 @@ export function buildServer(harness: Harness, options: ServerOptions): FastifyIn
     if (!request.operator) return reply.code(403).send({ error: "operators only" });
     return { spans: harness.tracer.forTurn(request.params.turnId) };
   });
+
+  if (options.ui) {
+    app.get("/ui", async (_request, reply) => reply.type("text/html; charset=utf-8").send(UI_PAGE));
+    app.get<{ Querystring: { owner?: string } }>("/v1/ui/state", async (request, reply) => {
+      if (options.ui === "operator" && !request.operator) return reply.code(403).send({ error: "operators only" });
+      return snapshot(harness, request.query.owner || undefined);
+    });
+  }
 
   return app;
 }

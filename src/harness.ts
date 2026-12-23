@@ -194,6 +194,10 @@ export class Harness {
     }
   }
 
+  now(): Date {
+    return this.options.clock.now();
+  }
+
   close(): void {
     this.stores.db.close();
   }

@@ -185,3 +185,23 @@ describe("tool specs", () => {
     for (const k of ["minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"]) expect(text).not.toContain(`"${k}"`);
   });
 });
+
+describe("the crisis guard", () => {
+  it("names real help first, calls no model, opens no task and saves nothing", async () => {
+    const t = setup();
+    t.send("honestly I just want to die, nothing matters");
+    await t.harness.settle();
+    expect(t.said()).toEqual([expect.stringContaining("please call 112 now")]);
+    expect(t.model.requests).toHaveLength(0);
+    expect(t.harness.stores.db.all("SELECT * FROM tasks")).toHaveLength(0);
+    expect(t.harness.stores.memory.current(OWNER, 50)).toEqual([]);
+  });
+
+  it("leaves ordinary figures of speech alone", async () => {
+    const t = setup();
+    t.model.triage(json({ decision: "reply", task_id: "", title: "", checks: [], reply: "Ha, hang in there." }));
+    t.send("this Lagos traffic is killing me");
+    await t.harness.settle();
+    expect(t.said()).toEqual(["Ha, hang in there."]);
+  });
+});

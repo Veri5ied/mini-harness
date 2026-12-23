@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-harness · live view</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e4e2dc;
+    --accent: #3b5bdb; --accent-soft: #e7ecff; --ok: #2b8a3e; --ok-soft: #e6f4ea;
+    --warn: #b7791f; --warn-soft: #fdf3e1; --bad: #c92a2a; --bad-soft: #fdecec; --wait: #7048e8; --wait-soft: #efeaff;
+    --radius: 12px; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --panel: #1e1e1c; --ink: #ecebe7; --muted: #9a9993; --line: #2f2f2c;
+      --accent: #8da2fb; --accent-soft: #252b45; --ok: #69db7c; --ok-soft: #1f3324; --warn: #f2c063; --warn-soft: #3a3020;
+      --bad: #ff8787; --bad-soft: #3d2222; --wait: #b197fc; --wait-soft: #2c2541; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .spacer { flex: 1; }
+  .clock { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.good { background: var(--ok); color: #fff; border-color: var(--ok); }
+  button:disabled { opacity: .5; cursor: default; }
+  main { display: grid; grid-template-columns: minmax(420px, 1.35fr) minmax(300px, 1fr) minmax(300px, 1fr); gap: 16px; padding: 16px 20px 40px; }
+  @media (max-width: 1150px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  section + section { margin-top: 16px; }
+  h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-weight: 650; }
+  .muted { color: var(--muted); }
+  .scenarios { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px 0; }
+  .scenarios button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .about { padding: 8px 20px 0; color: var(--muted); min-height: 22px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+  /* the turn runner */
+  .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; align-items: start; position: relative; }
+  .node { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 8px; text-align: center; min-height: 62px; transition: all .2s; position: relative; background: var(--panel); }
+  .node b { display: block; font-size: 13px; }
+  .node small { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
+  .node.was { border-color: var(--accent); }
+  .node.now { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .node.now::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  .node:not(:last-child)::before { content: "→"; position: absolute; right: -11px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; }
+  .under { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 10px; }
+  .sub { grid-column: 4; display: flex; flex-direction: column; gap: 6px; }
+  .chip { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 12px; text-align: center; transition: all .2s; }
+  .chip.now { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .stores { grid-column: 1 / span 3; display: flex; gap: 6px; flex-wrap: wrap; align-content: flex-start; }
+  .store { font-size: 12px; border: 1px dashed var(--line); border-radius: 8px; padding: 6px 8px; }
+  .store b { font-family: var(--mono); }
+  .status { margin-top: 12px; font-size: 13px; min-height: 20px; }
+
+  /* timeline */
+  .turn { margin-bottom: 12px; }
+  .turn-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+  .turn-head code { font-family: var(--mono); color: var(--muted); }
+  .bars { position: relative; border-left: 1px solid var(--line); }
+  .bar { position: relative; height: 18px; margin: 2px 0; }
+  .bar span { position: absolute; top: 0; height: 18px; border-radius: 4px; min-width: 3px; }
+  .bar label { position: absolute; top: 1px; font-size: 11px; white-space: nowrap; color: var(--ink); padding-left: 4px; }
+  .k-step { background: var(--accent-soft); border: 1px solid var(--accent); }
+  .k-chat { background: var(--wait-soft); border: 1px solid var(--wait); }
+  .k-tool { background: var(--warn-soft); border: 1px solid var(--warn); }
+  .k-guard { background: var(--bad-soft); border: 1px solid var(--bad); }
+  .k-other { background: var(--line); }
+  .k-error { outline: 2px solid var(--bad); }
+
+  /* chat */
+  .chat { display: flex; flex-direction: column; gap: 8px; max-height: 620px; overflow-y: auto; padding-right: 4px; }
+  .msg { max-width: 88%; padding: 8px 11px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.person { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.kid { align-self: flex-start; background: var(--bg); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg.outside { align-self: flex-start; background: var(--warn-soft); border: 1px solid var(--warn); border-bottom-left-radius: 4px; }
+  .msg .who { display: block; font-size: 11px; font-weight: 650; margin-bottom: 2px; opacity: .8; }
+  .msg .actions { display: flex; gap: 6px; margin-top: 8px; }
+  .empty { color: var(--muted); font-style: italic; }
+
+  /* tasks and ledger */
+  .task { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+  .task-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .state { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; text-transform: uppercase; letter-spacing: .04em; }
+  .s-active, .s-submitted, .s-approved { background: var(--accent-soft); color: var(--accent); }
+  .s-waiting, .s-proposed { background: var(--wait-soft); color: var(--wait); }
+  .s-done, .s-confirmed { background: var(--ok-soft); color: var(--ok); }
+  .s-failed, .s-rejected { background: var(--bad-soft); color: var(--bad); }
+  .s-cancelled, .s-expired { background: var(--line); color: var(--muted); }
+  .s-unknown { background: var(--warn-soft); color: var(--warn); }
+  .kv { font-size: 12px; margin-top: 6px; }
+  .kv div { display: flex; gap: 6px; }
+  .kv dt { color: var(--muted); min-width: 62px; }
+  .kv dd { margin: 0; font-family: var(--mono); font-size: 11.5px; word-break: break-word; }
+  .action { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; }
+  .action code { font-family: var(--mono); font-size: 11.5px; }
+  .machine { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .machine span { font-size: 10.5px; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .machine span.at { border-color: transparent; font-weight: 700; }
+  .timer { font-size: 12px; display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 5px 0; }
+  .timer:last-child { border-bottom: 0; }
+  .timer.fired { color: var(--muted); text-decoration: line-through; }
+  .legend { display: flex; gap: 10px; font-size: 11px; color: var(--muted); margin-bottom: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .error-box { color: var(--bad); padding: 8px 20px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>mini-harness</h1><span class="pill" id="mode">connecting…</span>
+  <span class="spacer"></span>
+  <span class="clock" id="clock"></span>
+  <span id="skips"></span>
+</header>
+<div class="scenarios" id="scenarios"></div>
+<div class="about" id="about"></div>
+<div class="error-box" id="error"></div>
+<main>
+  <div>
+    <section>
+      <h2>Turn runner</h2>
+      <div class="flow" id="flow">
+        <div class="node" data-n="inbox"><b>Inbox</b><small id="n-inbox">every input, once</small></div>
+        <div class="node" data-n="triage"><b>Triage</b><small>new task, open task, or reply</small></div>
+        <div class="node" data-n="context"><b>Context</b><small>take inputs, write the turn note</small></div>
+        <div class="node" data-n="agent_loop"><b>Agent loop</b><small>model ⇄ tools</small></div>
+        <div class="node" data-n="exit"><b>Exit</b><small>done? checked in code</small></div>
+      </div>
+      <div class="under">
+        <div class="stores">
+          <div class="store">ledger <b id="c-actions">0</b></div>
+          <div class="store">approvals open <b id="c-approvals">0</b></div>
+          <div class="store">timers set <b id="c-timers">0</b></div>
+          <div class="store">outbox <b id="c-outbox">0</b></div>
+        </div>
+        <div class="sub">
+          <div class="chip" id="chip-model">model</div>
+          <div class="chip" id="chip-tool">tools</div>
+        </div>
+      </div>
+      <div class="status" id="status"></div>
+    </section>
+    <section>
+      <h2>Turns, newest first</h2>
+      <div class="legend"><span><i class="k-step"></i>loop step</span><span><i class="k-chat"></i>model call</span><span><i class="k-tool"></i>tool call</span><span><i class="k-guard"></i>guard</span></div>
+      <div id="turns"><p class="empty">No turns yet.</p></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>What the person sees</h2>
+      <div class="chat" id="chat"><p class="empty">Pick a scenario above to start.</p></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Tasks</h2>
+      <div id="tasks"><p class="empty">No tasks.</p></div>
+    </section>
+    <section>
+      <h2>Action ledger</h2>
+      <div id="actions"><p class="empty">Nothing has changed the world.</p></div>
+    </section>
+    <section>
+      <h2>Timers</h2>
+      <div id="timers"><p class="empty">None set.</p></div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var params = new URLSearchParams(location.search);
+  var token = params.get("token");
+  var headers = token ? { authorization: "Bearer " + token } : {};
+  var demo = false, current = null, lastJson = {}, lastScenarios = "";
+
+  function el(tag, attrs, children) {
+    var e = document.createElement(tag);
+    for (var k in (attrs || {})) {
+      if (k === "class") e.className = attrs[k];
+      else if (k === "text") e.textContent = attrs[k];
+      else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), attrs[k]);
+      else e.setAttribute(k, attrs[k]);
+    }
+    (children || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function fill(id, nodes, empty) {
+    var box = document.getElementById(id);
+    box.replaceChildren.apply(box, nodes.length ? nodes : [el("p", { class: "empty", text: empty })]);
+  }
+  function post(url, body) {
+    return fetch(url, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, headers), body: JSON.stringify(body || {}) });
+  }
+  function short(iso) { return iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""; }
+  function kindOf(name) {
+    if (name.indexOf("loop_step") === 0) return "step";
+    if (name.indexOf("chat") === 0) return "chat";
+    if (name.indexOf("execute_tool") === 0 || name.indexOf("check_tool") === 0) return "tool";
+    if (name.indexOf("guard") === 0) return "guard";
+    return "other";
+  }
+
+  // ---------- demo controls ----------
+  function loadScenarios() {
+    return fetch("/v1/demo/scenarios").then(function (r) {
+      if (!r.ok) throw new Error("no demo");
+      return r.json();
+    }).then(function (data) {
+      demo = true;
+      current = data.current || null;
+      var key = JSON.stringify(data);
+      if (key === lastScenarios) return;
+      lastScenarios = key;
+      document.getElementById("mode").textContent = "demo · scripted model";
+      fill("scenarios", data.scenarios.map(function (s) {
+        return el("button", { class: current && current.name === s.name ? "on" : "", title: s.about, text: s.title, onclick: function () {
+          post("/v1/demo/scenarios/" + s.name).then(loadScenarios);
+        } });
+      }), "");
+      var about = document.getElementById("about");
+      about.replaceChildren();
+      if (current) {
+        about.appendChild(el("span", { text: current.about }));
+        if (current.followUps.length) about.appendChild(el("button", { class: "primary", text: "Person says: “" + current.followUps[0] + "”", onclick: function () {
+          post("/v1/demo/follow-up").then(loadScenarios);
+        } }));
+      } else about.appendChild(el("span", { text: "Each scenario runs the real harness with a scripted model. Approve or decline in the chat, and skip ahead to fire timers." }));
+      var skips = document.getElementById("skips");
+      skips.replaceChildren(
+        el("button", { text: "+1 min", title: "Skip ahead: reconcile timers fire", onclick: function () { post("/v1/demo/skip", { ms: 61000 }); } }),
+        el("button", { text: "+25 h", title: "Skip ahead: waits give up", onclick: function () { post("/v1/demo/skip", { ms: 25 * 3600000 }); } })
+      );
+    }).catch(function () {
+      demo = false;
+      document.getElementById("mode").textContent = "live · operator view";
+      document.getElementById("scenarios").replaceChildren();
+      document.getElementById("about").textContent = params.get("owner") ? "Showing " + params.get("owner") + "." : "Showing every owner. Add ?owner=<id> to follow one person.";
+    });
+  }
+
+  // ---------- drawing ----------
+  function drawFlow(s) {
+    var running = s.running || [];
+    var step = null, model = null, tool = null, guard = false;
+    running.forEach(function (r) {
+      var k = kindOf(r.name);
+      if (k === "step") step = r.name.slice("loop_step ".length);
+      if (k === "chat") model = r.name;
+      if (k === "tool") tool = r.name.slice("execute_tool ".length);
+      if (k === "guard") guard = true;
+    });
+    var last = s.turns[0];
+    var ran = [];
+    if (last) last.spans.forEach(function (sp) { if (kindOf(sp.name) === "step") ran.push(sp.name.slice("loop_step ".length)); });
+    document.querySelectorAll("#flow .node").forEach(function (n) {
+      var name = n.getAttribute("data-n");
+      n.classList.toggle("now", name === step || (name === "inbox" && !step && s.inboxPending > 0) || (name === "triage" && guard));
+      n.classList.toggle("was", !step && ran.indexOf(name) >= 0);
+    });
+    document.getElementById("n-inbox").textContent = s.inboxPending ? s.inboxPending + " waiting" : "every input, once";
+    var cm = document.getElementById("chip-model"), ct = document.getElementById("chip-tool");
+    cm.classList.toggle("now", !!model); cm.textContent = model ? "model: thinking…" : "model";
+    ct.classList.toggle("now", !!tool); ct.textContent = tool ? "tool: " + tool : "tools";
+    document.getElementById("c-actions").textContent = s.actions.length;
+    document.getElementById("c-approvals").textContent = s.approvals.filter(function (a) { return a.decision == null; }).length;
+    document.getElementById("c-timers").textContent = s.timers.filter(function (t) { return !t.fired; }).length;
+    document.getElementById("c-outbox").textContent = s.chat.filter(function (m) { return m.from === "kid"; }).length;
+
+    var status = "";
+    if (guard) status = "Crisis guard: replying with help before any model call.";
+    else if (step) status = "Running " + step.replace("_", " ") + (tool ? ", calling " + tool : model ? ", waiting for the model" : "") + ".";
+    else if (last) {
+      var root = last.spans.filter(function (sp) { return sp.parentId == null; })[0];
+      var outcome = root && root.attrs["harness.outcome"];
+      status = "Last turn ran " + (ran.join(" → ") || "a guard") + (outcome ? ", then " + ({ wait: "stopped to wait", end: "ended", next: "went on" }[outcome] || outcome) : "") + ".";
+    }
+    document.getElementById("status").textContent = status;
+  }
+
+  function drawTurns(s) {
+    fill("turns", s.turns.map(function (t) {
+      var spans = t.spans;
+      if (!spans.length) return null;
+      var t0 = Math.min.apply(null, spans.map(function (sp) { return Date.parse(sp.startedAt); }));
+      var t1 = Math.max.apply(null, spans.map(function (sp) { return Date.parse(sp.endedAt); }));
+      var total = Math.max(1, t1 - t0);
+      var root = spans.filter(function (sp) { return sp.parentId == null; })[0];
+      var rows = spans.filter(function (sp) { return sp !== root; }).map(function (sp) {
+        var left = (Date.parse(sp.startedAt) - t0) / total * 100, width = Math.max(.6, (Date.parse(sp.endedAt) - Date.parse(sp.startedAt)) / total * 100);
+        var tokens = sp.attrs["gen_ai.usage.input_tokens"] ? " · " + sp.attrs["gen_ai.usage.input_tokens"] + " in" : "";
+        var state = sp.attrs["harness.action.state"], found = sp.attrs["harness.check.found"];
+        var label = sp.name + (sp.attrs["harness.outcome"] ? " → " + sp.attrs["harness.outcome"] : "") + (state ? " → " + state : "") + (found === true ? " → found" : found === false ? " → not found" : "") + tokens;
+        return el("div", { class: "bar" }, [
+          el("span", { class: "k-" + kindOf(sp.name) + (sp.status === "error" ? " k-error" : ""), style: "left:" + left + "%;width:" + width + "%" }),
+          el("label", { style: "left:" + Math.min(left, 70) + "%", text: label })
+        ]);
+      });
+      return el("div", { class: "turn" }, [
+        el("div", { class: "turn-head" }, [
+          el("span", {}, [el("b", { text: (root && root.attrs["harness.turn.key"]) || "turn" }), " ", el("span", { class: "muted", text: (root && root.attrs["harness.outcome"]) || "" })]),
+          el("code", { text: total + " ms · " + t.turnId.slice(0, 13) })
+        ]),
+        el("div", { class: "bars" }, rows)
+      ]);
+    }).filter(Boolean), "No turns yet.");
+  }
+
+  function drawChat(s) {
+    var open = {};
+    s.approvals.forEach(function (a) { if (a.decision == null) open[a.id] = true; });
+    var box = document.getElementById("chat");
+    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    fill("chat", s.chat.map(function (m) {
+      var who = m.from === "kid" ? "Kid" : m.from === "outside" ? (m.who || "Outside") + " · untrusted" : "Person";
+      var actions = null;
+      if (m.approvalId && open[m.approvalId] && demo) {
+        actions = el("div", { class: "actions" }, [
+          el("button", { class: "good", text: "Approve", onclick: function () { post("/v1/demo/approvals/" + m.approvalId, { decision: "approved" }); } }),
+          el("button", { text: "Decline", onclick: function () { post("/v1/demo/approvals/" + m.approvalId, { decision: "declined" }); } })
+        ]);
+      }
+      return el("div", { class: "msg " + m.from }, [el("span", { class: "who", text: who }), m.text, actions]);
+    }), demo ? "Pick a scenario above to start." : "No messages yet.");
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function kv(pairs) {
+    return el("dl", { class: "kv" }, pairs.filter(function (p) { return p[1]; }).map(function (p) {
+      return el("div", {}, [el("dt", { text: p[0] }), el("dd", { text: p[1] })]);
+    }));
+  }
+
+  function drawTasks(s) {
+    fill("tasks", s.tasks.map(function (t) {
+      var checks = t.checks.map(function (c) { return (t.facts[c] != null ? "✓ " : "· ") + c; }).join("  ");
+      var wait = t.wait ? t.wait.kind + ": " + t.wait["for"] + (t.wait.giveUpAt ? " (gives up " + short(t.wait.giveUpAt) + ")" : "") : "";
+      var facts = Object.keys(t.facts).map(function (k) { return k + "=" + JSON.stringify(t.facts[k]); }).join(", ");
+      return el("div", { class: "task" }, [
+        el("div", { class: "task-head" }, [el("b", { text: t.title }), el("span", { class: "state s-" + t.state, text: t.state })]),
+        kv([["checks", checks || "none: done when the work ends"], ["waiting", wait], ["facts", facts], ["targets", t.targets.join(", ")], ["send-backs", t.sendBacks ? String(t.sendBacks) : ""]])
+      ]);
+    }), "No tasks.");
+  }
+
+  var MACHINE = ["proposed", "approved", "submitted", "confirmed"];
+  var SIDE = ["unknown", "failed", "rejected", "expired"];
+  function drawActions(s) {
+    fill("actions", s.actions.map(function (a) {
+      var states = MACHINE.concat(SIDE.indexOf(a.state) >= 0 ? [a.state] : []);
+      return el("div", { class: "action" }, [
+        el("div", { class: "task-head" }, [el("code", { text: a.tool }), el("span", { class: "state s-" + a.state, text: a.state })]),
+        el("div", { class: "muted", style: "margin-top:4px;font-family:var(--mono);font-size:11px", text: JSON.stringify(a.args) }),
+        el("div", { class: "machine" }, states.map(function (st) { return el("span", { class: st === a.state ? "at s-" + st : "", text: st }); }))
+      ]);
+    }), "Nothing has changed the world.");
+  }
+
+  function drawTimers(s) {
+    fill("timers", s.timers.map(function (t) {
+      return el("div", { class: "timer" + (t.fired ? " fired" : "") }, [el("span", { text: t.kind }), el("span", { class: "muted", text: (t.fired ? "fired · " : "") + short(t.fireAt) })]);
+    }), "None set.");
+  }
+
+  function poll() {
+    var owner = demo ? (current && current.owner) : params.get("owner");
+    if (demo && !owner) { setTimeout(poll, 400); return; }
+    fetch("/v1/ui/state" + (owner ? "?owner=" + encodeURIComponent(owner) : ""), { headers: headers }).then(function (r) {
+      if (r.status === 401 || r.status === 403) throw new Error("This view needs the operator token: open /ui?token=<OPERATOR_TOKEN>");
+      return r.json();
+    }).then(function (s) {
+      document.getElementById("error").textContent = "";
+      document.getElementById("clock").textContent = "harness time " + short(s.now);
+      // Redraw a panel only when its own data changed, so buttons stay put under the pointer.
+      var parts = {
+        flow: [s.running, s.turns[0], s.inboxPending, s.actions.length, s.approvals, s.timers, s.chat.length],
+        turns: s.turns, chat: [s.chat, s.approvals], tasks: s.tasks, actions: s.actions, timers: s.timers
+      };
+      var draw = { flow: drawFlow, turns: drawTurns, chat: drawChat, tasks: drawTasks, actions: drawActions, timers: drawTimers };
+      var changed = false;
+      Object.keys(parts).forEach(function (k) {
+        var j = JSON.stringify(parts[k]);
+        if (j !== lastJson[k]) { lastJson[k] = j; draw[k](s); changed = true; }
+      });
+      if (changed && demo) loadScenarios();
+    }).catch(function (e) {
+      document.getElementById("error").textContent = e.message;
+    }).finally(function () { setTimeout(poll, 300); });
+  }
+
+  loadScenarios().then(poll);
+})();
+</script>
+</body>
+</html>

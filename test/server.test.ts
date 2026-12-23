@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { buildServer } from "../src/server";
 import { newTask, setup } from "./helpers";
-import { say } from "../src/model/scripted";
+import { call, say } from "../src/model/scripted";
 
 describe("the HTTP API", () => {
   const make = () => {
@@ -68,5 +68,36 @@ describe("the HTTP API", () => {
     const signature = `sha256=${createHmac("sha256", "hook").update(payload).digest("hex")}`;
     const good = await app.inject({ method: "POST", url: "/v1/webhooks/whatsapp", headers: { "content-type": "application/json", "x-hub-signature-256": signature }, payload });
     expect([bad.statusCode, good.statusCode, good.json().accepted]).toEqual([401, 200, false]);
+  });
+});
+
+describe("the visualizer", () => {
+  it("serves the page, and keeps its state for the operator in a real deployment", async () => {
+    const t = setup();
+    const app = buildServer(t.harness, { owners: { "ada-token": "usr_ada" }, operatorToken: "ops-token", ui: "operator" });
+    const page = await app.inject({ method: "GET", url: "/ui" });
+    const anon = await app.inject({ method: "GET", url: "/v1/ui/state" });
+    const owner = await app.inject({ method: "GET", url: "/v1/ui/state", headers: { authorization: "Bearer ada-token" } });
+    const ops = await app.inject({ method: "GET", url: "/v1/ui/state", headers: { authorization: "Bearer ops-token" } });
+    expect([page.statusCode, page.headers["content-type"], anon.statusCode, owner.statusCode, ops.statusCode]).toEqual([200, "text/html; charset=utf-8", 401, 403, 200]);
+  });
+
+  it("shows a turn's chat, task, ledger, timers and spans for one owner", async () => {
+    const t = setup();
+    t.model.triage(newTask("Dinner", ["booking_confirmation"])).agent(
+      call({ name: "dining_search_venues", input: { area: "Victoria Island", cuisine: "" } }),
+      call({ name: "dining_reserve", input: { venue_id: "ven_alara", date: "2026-12-24", time: "19:00", party_size: 2 } }),
+    );
+    t.send("Book dinner");
+    await t.harness.settle();
+    const app = buildServer(t.harness, { owners: {}, ui: "public" });
+    const s = (await app.inject({ method: "GET", url: "/v1/ui/state?owner=usr_ada" })).json();
+    expect(s.chat.map((m: { from: string }) => m.from)).toEqual(["person", "kid"]);
+    expect(s.chat[1].approvalId).toMatch(/^apr_/);
+    expect(s.tasks[0]).toMatchObject({ title: "Dinner", state: "waiting", targets: ["Nok by Alara (venue)", "Terra Kulture (venue)"] });
+    expect(s.actions[0]).toMatchObject({ tool: "dining_reserve", state: "proposed" });
+    expect(s.timers).toHaveLength(1);
+    expect(s.turns[0].spans.map((x: { name: string }) => x.name)).toContain("execute_tool dining_reserve");
+    expect(s.running).toEqual([]);
   });
 });

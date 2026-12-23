@@ -39,7 +39,7 @@ const harness = new Harness({
   log: (event) => console.log(JSON.stringify(event)),
 });
 
-const app = buildServer(harness, { owners, operatorToken: env.OPERATOR_TOKEN, webhookSecret: env.WEBHOOK_SECRET, logger: true });
+const app = buildServer(harness, { owners, operatorToken: env.OPERATOR_TOKEN, webhookSecret: env.WEBHOOK_SECRET, logger: true, ui: "operator" });
 
 const timer = setInterval(() => {
   harness.tick().catch((error) => app.log.error(error, "tick failed"));

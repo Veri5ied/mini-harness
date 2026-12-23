@@ -179,7 +179,11 @@ export async function settle(state: TurnState, deps: Deps): Promise<{ unknownAct
     const task = deps.stores.tasks.get(taskId)!;
     let found: ToolOutcome | undefined;
     try {
-      found = await tool.check!(contextFor(task, deps, action.intentKey));
+      found = await deps.tracer.span(state.turnId, `check_tool ${action.tool}`, { [ATTR.toolName]: action.tool, [ATTR.intentKey]: action.intentKey }, async (span) => {
+        const out = await tool.check!(contextFor(task, deps, action.intentKey));
+        span.set({ "harness.check.found": Boolean(out) });
+        return out;
+      });
     } catch {
       return { unknownActionId: action.id };
     }
@@ -205,7 +209,16 @@ export async function settle(state: TurnState, deps: Deps): Promise<{ unknownAct
       state.news.push({ key: `news:${action.id}`, text: WORDS.approvalExpired(summary) });
       continue;
     }
-    const ran = await execute(action, tool, tool.input.parse(action.args), task, deps);
+    const ran = await deps.tracer.span(
+      state.turnId,
+      `execute_tool ${action.tool}`,
+      { [ATTR.operation]: "execute_tool", [ATTR.toolName]: action.tool, [ATTR.intentKey]: action.intentKey, "harness.approved": true },
+      async (span) => {
+        const out = await execute(action, tool, tool.input.parse(action.args), task, deps);
+        span.set({ [ATTR.actionState]: deps.stores.ledger.get(action.id)?.state });
+        return out;
+      },
+    );
     if (ran.effect.unknownActionId) return { unknownActionId: ran.effect.unknownActionId };
     note(ran.isError ? NOTES.approvedFailed(summary, ran.content) : NOTES.approved(summary, ran.content));
     state.news.push({ key: `news:${action.id}`, text: ran.isError ? WORDS.approvedFailed(summary) : WORDS.approvedDone(summary) });

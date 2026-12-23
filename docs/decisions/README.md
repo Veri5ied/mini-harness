@@ -19,3 +19,5 @@ only through a new record that replaces it.
 | [0011](0011-stack.md) | Which stack? | Fastify, SQLite, Zod, the Anthropic SDK |
 | [0012](0012-evals-and-tracing.md) | How do we know it works? | Scripted tests on every change, pass^k evals before release |
 | [0013](0013-domain-packs.md) | How does one harness serve every domain? | The core knows no domain; each domain is a pack of tools |
+| [0014](0014-crisis-guard.md) | What happens on a message about self-harm? | Help first, before any model call; nothing else runs |
+| [0015](0015-live-view.md) | How do people see the harness work? | One page on the harness's own data, and a free demo |

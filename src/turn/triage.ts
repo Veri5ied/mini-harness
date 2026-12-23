@@ -1,4 +1,5 @@
 import { textOf } from "../model/model";
+import { CRISIS_REPLY, mayBeCrisis } from "../safety/crisis";
 import type { ToolRegistry } from "../tools/tool";
 import { ATTR } from "../trace/tracer";
 import { type TriageDecision, jsonSchemaOf, triageSchemaFor, triageSystem } from "./prompts";
@@ -21,6 +22,18 @@ export function triageStep(tools: ToolRegistry): LoopStep {
     const item = stores.inbox.untaken(state.ownerId)[0];
     if (!item) return { kind: "end" };
     const text = String(item.body.text ?? "");
+
+    // Before any model call: a crisis gets help, and nothing else happens on this message.
+    if (mayBeCrisis(text)) {
+      await deps.tracer.span(state.turnId, "guard crisis", { "harness.guard": "crisis" }, async () => {
+        stores.db.tx(() => {
+          stores.outbox.enqueue({ key: `reply:${item.id}`, ownerId: state.ownerId, taskId: null, text: CRISIS_REPLY });
+          stores.inbox.consume(item.id);
+        });
+      });
+      return { kind: "end" };
+    }
+
     const open = stores.tasks.open(state.ownerId);
 
     const decision = await deps.tracer.span(state.turnId, "chat triage", { [ATTR.operation]: "chat", [ATTR.model]: deps.model.name }, async (span) => {
