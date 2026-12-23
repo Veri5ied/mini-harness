@@ -23,4 +23,5 @@ only through a new record that replaces it.
 | [0015](0015-live-view.md) | How do people see the harness work? | A chat on real calls, with the harness on screen beside it |
 | [0016](0016-openrouter.md) | How do we run on another provider? | One more adapter behind the model port; Claude stays the default |
 | [0017](0017-any-model.md) | Does the harness hold up whatever the model? | Check what the model did, never what it says; fall back down a list |
+| [0018](0018-rules-in-code.md) | Which rules can a weak model break? | Rules the person relies on live in code or the answer's shape |
 | [0019](0019-web-search.md) | How does Kid search the web? | A read tool on OpenRouter's search, pages fenced as untrusted |
