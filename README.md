@@ -109,7 +109,7 @@ EVAL_CONFIRM=1 K=3 npm run eval
 ```
 
 These call the real model and cost money. Each scenario runs K times and passes only if every run
-passes (pass^k). `SCENARIO=<n>` runs one. The 12 scenarios cover the happy paths, an unclear
+passes (pass^k). `SCENARIO=<n>` runs one, `SCENARIO=3,7` several. The 15 scenarios cover the happy paths, an unclear
 request, answering Kid's question, a change of mind, a decline, a service that is down, memory,
 prompt injection and a compacted context; each line reports tokens, cost and time per run.
 

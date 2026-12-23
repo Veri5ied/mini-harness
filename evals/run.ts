@@ -301,7 +301,7 @@ async function main() {
   }
   const k = Number(process.env.K ?? 3);
   let allPassed = true;
-  const only = process.env.SCENARIO;
+  const only = process.env.SCENARIO ? new Set(process.env.SCENARIO.split(",").map((n) => n.trim())) : undefined;
   // Each model on its own, never as a chain: the point is to see how each one does.
   const models = process.env.EVAL_MODELS ? process.env.EVAL_MODELS.split(",").map((m) => m.trim()).filter(Boolean) : [undefined];
   const table = new Map<string, string[]>();
@@ -309,7 +309,7 @@ async function main() {
     const env = entry ? { ...process.env, MODELS: entry } : process.env;
     if (entry) console.log(`\n== ${entry}`);
   for (const [index, scenario] of SCENARIOS.entries()) {
-    if (only !== undefined && String(index + 1) !== only) continue;
+    if (only && !only.has(String(index + 1))) continue;
     const runs: Measured[] = [];
     for (let i = 0; i < k; i++) {
       runs.push(await once(scenario, env).catch((error: Error) => ({ failure: `crashed: ${error.message}`, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, seconds: 0 })));
