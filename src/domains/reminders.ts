@@ -24,26 +24,49 @@ const MAX_AHEAD_MS = 366 * 24 * 60 * 60_000;
 
 const setInput = z.strictObject({
   text: z.string().min(1).max(300).describe("What to remind them of, in their words: \"call the hotel about Saturday\""),
-  at: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
-    .describe("When, as local wall-clock time in the person's time zone, YYYY-MM-DDTHH:mm, no offset"),
+  date: z.string().max(20).describe('"today", "tomorrow", a weekday such as "friday" (the next one), or YYYY-MM-DD. Empty when in_minutes is used.'),
+  time: z.string().max(5).describe("24-hour HH:mm in the person's own time, such as 18:00. Empty when in_minutes is used."),
+  in_minutes: z.number().int().min(0).max(527_040).describe("For \"in 20 minutes\": the minutes from now. Otherwise 0."),
 });
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/** The instant the person meant, worked out in code from their own words and time zone. */
+export function whenOf(input: { date: string; time: string; in_minutes: number }, now: Date, tz: string): Date | string {
+  if (input.in_minutes > 0) return new Date(now.getTime() + input.in_minutes * 60_000);
+  const time = input.time.trim();
+  if (!/^\d{1,2}:\d{2}$/.test(time)) return `give the time as HH:mm, such as 18:00, or use in_minutes`;
+  const [h, m] = time.split(":").map(Number) as [number, number];
+  if (h > 23 || m > 59) return `${time} isn't a time of day`;
+  const today = localOf(now, tz).slice(0, 10);
+  const day = input.date.trim().toLowerCase() || "today";
+  const plusDays = (n: number) => localOf(new Date(Date.parse(`${today}T12:00:00Z`) + n * 24 * 60 * 60_000), "UTC").slice(0, 10);
+  let date: string | undefined;
+  if (day === "today") date = today;
+  else if (day === "tomorrow") date = plusDays(1);
+  else if (WEEKDAYS.includes(day)) {
+    const from = new Date(`${today}T12:00:00Z`).getUTCDay();
+    date = plusDays(((WEEKDAYS.indexOf(day) - from + 7) % 7) || 7);
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(day)) date = day;
+  if (!date) return `give the date as today, tomorrow, a weekday or YYYY-MM-DD, not "${input.date}"`;
+  const local = `${date}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  return zonedToUtc(local, tz) ?? `${local} isn't a time that exists in ${tz}`;
+}
 
 const said = (r: Reminder, tz: string) => `${spoken(new Date(r.fireAt), tz)}: ${r.text}`;
 
 const set: Tool<z.infer<typeof setInput>> = {
   name: "reminders_set",
   description:
-    "Set a reminder the person gets in this chat at a time they choose. Give the time in their local time, as the turn note shows it. If they gave no time, ask.",
+    "Set a reminder the person gets in this chat at a time they choose. Their time zone and today's date are known: never ask for either. Pass their words (\"tomorrow\", \"friday\", \"18:00\", or in_minutes) and the harness works out the time. A reminder contacts no one; it only reminds them. Ask only if they gave no time at all.",
   input: setInput,
   kind: "write",
   approval: "never",
   external: false,
   produces: [{ name: "reminder_set", meaning: "a reminder is saved for the time the person asked" }],
   async run(input, ctx) {
-    const fireAt = zonedToUtc(input.at, ctx.timeZone);
-    if (!fireAt) throw new DefiniteFailure(`${input.at} isn't a time that exists in ${ctx.timeZone}`);
+    const fireAt = whenOf(input, ctx.clock.now(), ctx.timeZone);
+    if (typeof fireAt === "string") throw new DefiniteFailure(fireAt);
     const now = ctx.clock.now().getTime();
     if (fireAt.getTime() <= now) throw new DefiniteFailure(`${spoken(fireAt, ctx.timeZone)} has already passed; it is now ${localOf(ctx.clock.now(), ctx.timeZone)}`);
     if (fireAt.getTime() - now > MAX_AHEAD_MS) throw new DefiniteFailure("reminders can be at most a year ahead");

@@ -27,7 +27,7 @@ export function triageSystem(facts: FactSpec[]): string {
 - "reply": a greeting, a thank-you, or a question you can answer in one or two sentences without tools.
 - "memory": they ask what you remember about them or someone else. The harness writes that answer.
 
-For a new task, give a short title in the person's words and the facts that must exist for it to count as done. Choose only from:
+For a new task, say in "goal" whether they want to "find" something out (look up, compare, recommend, tell them) or "do" something that changes the world (book, send, schedule, remind). Give a short title in the person's words and, only for "do", the facts that must exist for it to count as done. Choose only from:
 ${facts.map((f) => `- "${f.name}": ${f.meaning}`).join("\n")}
 Choose a fact only when its meaning is exactly what the person asked for: a table is not a hotel room, a flight or a ride. Choose none when no fact fits, or when the task is only to find or tell something; it is then done when the work finishes.
 When the person tells you something lasting about themselves or someone in their life (an allergy, a diet, a preference, a name, a birthday, an address), put each in "remember", whatever the decision:
@@ -50,7 +50,8 @@ export function triageSchemaFor(facts: FactSpec[]) {
     decision: z.enum(["new_task", "existing_task", "reply", "memory"]),
     task_id: z.string().describe("For existing_task: the open task's id. Otherwise an empty string."),
     title: z.string().describe("For new_task: a short title. Otherwise an empty string."),
-    checks: z.array(names.length ? z.enum(names) : z.string()).describe("For new_task: the facts that make it done."),
+    goal: z.enum(["find", "do"]).describe('For new_task: "find" to learn or be told something, "do" to change something. Otherwise "find".'),
+    checks: z.array(names.length ? z.enum(names) : z.string()).describe('For new_task with goal "do": the facts that make it done. Otherwise empty.'),
     reply: z.string().describe("For reply: the text to send. Otherwise an empty string."),
     remember: z
       .array(

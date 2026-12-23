@@ -31,8 +31,10 @@ connects to, so a name that changes what it points at between two lookups can't 
 - A reminder is a row in the harness's own database, sent by the harness at its time with its own
   words ("⏰ Reminder: ...") and no model call, so nothing can reword it, skip it or send it twice
   (the outbox key is the reminder's id). It is a built-in service, always connected.
-- The model gives the time as local wall-clock time; code turns it into an instant in the person's
-  time zone (`src/core/time.ts`). A time that has passed, an hour a clock change skips, or one more
+- The model passes the person's own words: "today", "tomorrow", a weekday or a date, and HH:mm, or
+  minutes from now. Code works out the date and turns it into an instant in the person's time zone
+  (`whenOf`, `src/core/time.ts`). The first version asked the model for a full local date, and
+  gpt-4.1-nano asked the person "what is the date tomorrow?" instead. A time that has passed, an hour a clock change skips, or one more
   than a year ahead is refused with the reason, and the turn note gives the local time now.
 - The person's time zone comes from `timeZoneOf`: the playground sends the browser's, and the
   server uses `DEFAULT_TIME_ZONE`, then Africa/Lagos.

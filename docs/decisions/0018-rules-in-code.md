@@ -36,3 +36,8 @@ model can't skip.
 
 **Cost:** a tool that legitimately does several of a thing in one task, such as messaging three
 people, simply doesn't declare `onePerTask`. The domain decides; the core knows no domain (0013).
+
+**Find or do.** Triage also says whether the person wants to find something out or to do something.
+For "find", code drops every check: on gpt-4.1-nano, "find a hotel's phone number" came with the
+check "someone Kid messaged has replied", and the task failed though the number was found. A
+binary choice is far harder to get wrong than picking facts from a list.

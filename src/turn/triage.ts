@@ -111,7 +111,9 @@ export function triageStep(tools: ToolRegistry): LoopStep {
     }
 
     if (decision?.decision === "new_task" || decision?.decision === "existing_task") {
-      const checks = decision.checks.filter((c) => known.has(c));
+      // A task to find something out is done when the work finishes: code drops any check a model
+      // attached to it, so a lookup can't fail for want of a booking nobody asked for (decision 0018).
+      const checks = decision.goal === "find" ? [] : decision.checks.filter((c) => known.has(c));
       const task = stores.db.tx(() => {
         const created = stores.tasks.create({ ownerId: state.ownerId, title: decision.title || text.slice(0, 80), checks });
         stores.conversation.append(created.id, { kind: "message", message: { role: "user", content: text } });
@@ -226,6 +228,8 @@ export function parseDecision(schema: ReturnType<typeof triageSchemaFor>, text: 
       if (value && typeof value === "object") {
         if (!("remember" in value)) value.remember = [];
         if (!("forget" in value)) value.forget = [];
+        // An older or weaker model that leaves out the goal keeps its checks, the stricter reading.
+        if (!("goal" in value)) value.goal = "do";
         // A model that leaves out a fact's labels gets the plain reading; secrets are still caught in code.
         if (Array.isArray(value.remember)) {
           value.remember = value.remember.map((f: Record<string, unknown>) => ({ about: "me", kind: "fact", sensitive: false, asked: false, ...f }));
