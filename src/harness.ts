@@ -2,7 +2,7 @@ import { CRASH_BACKOFF_MAX_MS, CRASH_BACKOFF_MS, LEASE_MS } from "./core/limits"
 import type { Clock } from "./core/util";
 import { newId } from "./core/util";
 import type { ModelPort } from "./model/model";
-import { Db } from "./store/db";
+import type { Db } from "./store/db";
 import { type OutboxMessage, type Stores, storesOf } from "./store/stores";
 import { type DomainPack, type Services, ToolRegistry } from "./tools/tool";
 import { Tracer } from "./trace/tracer";
@@ -20,7 +20,8 @@ export interface Sender {
 }
 
 export interface HarnessOptions {
-  dbPath: string;
+  /** The harness's database: `openDb(path)` on Node, a Durable Object's SQL on Cloudflare. */
+  db: Db;
   model: ModelPort;
   packs: DomainPack[];
   services: Services;
@@ -31,7 +32,7 @@ export interface HarnessOptions {
   timeZoneOf?: (ownerId: string) => string;
 }
 
-const DEFAULT_TIME_ZONE = process.env.DEFAULT_TIME_ZONE ?? "Africa/Lagos";
+const DEFAULT_TIME_ZONE = globalThis.process?.env?.DEFAULT_TIME_ZONE ?? "Africa/Lagos";
 
 /** Turns that crash this many times in a row fail the task instead of retrying forever. */
 const MAX_CRASHES_IN_A_ROW = 3;
@@ -45,7 +46,7 @@ export class Harness {
   private ticking = false;
 
   constructor(private options: HarnessOptions) {
-    const db = new Db(options.dbPath);
+    const db = options.db;
     this.stores = storesOf(db, options.clock);
     this.tracer = new Tracer(db, options.clock);
     this.tools = new ToolRegistry(options.packs);
@@ -156,12 +157,17 @@ export class Harness {
    */
   private backoff = new Map<string, { crashes: number; until: number }>();
 
-  /** Inbox work, plus tasks left active by a turn that crashed (decision 0003). */
-  private workKeys(): string[] {
+  private workKeysIgnoringBackoff(): string[] {
     const keys = new Set(this.stores.inbox.pendingKeys());
     for (const task of this.stores.tasks.active()) if (!this.stores.leases.held(`task:${task.id}`)) keys.add(`task:${task.id}`);
+    return [...keys];
+  }
+
+  /** Inbox work, plus tasks left active by a turn that crashed (decision 0003). */
+  private workKeys(): string[] {
+    const keys = this.workKeysIgnoringBackoff();
     const now = this.options.clock.now().getTime();
-    return [...keys].filter((key) => (this.backoff.get(key)?.until ?? 0) <= now);
+    return keys.filter((key) => (this.backoff.get(key)?.until ?? 0) <= now);
   }
 
   private async runKey(key: string): Promise<boolean> {
@@ -251,6 +257,27 @@ export class Harness {
         this.options.log?.({ deliver: message.key, error: (error as Error).message });
       }
     }
+  }
+
+  /**
+   * When the clock next has work, for a host that sleeps between wakes, such as a Durable Object
+   * alarm (decision 0025). Undefined when nothing is scheduled.
+   */
+  nextWake(): Date | undefined {
+    const times: number[] = [];
+    const first = (q: string) => {
+      const at = this.stores.db.get(q)?.at;
+      if (at) times.push(Date.parse(String(at)));
+    };
+    first("SELECT MIN(fire_at) AS at FROM timers WHERE fired_at IS NULL");
+    first("SELECT MIN(fire_at) AS at FROM reminders WHERE sent_at IS NULL AND cancelled_at IS NULL");
+    first("SELECT MIN(until) AS at FROM leases");
+    // Backoff counts only while that key still has work, or a finished key would wake it again.
+    const pending = new Set(this.workKeysIgnoringBackoff());
+    for (const [key, b] of this.backoff) if (pending.has(key)) times.push(b.until);
+    // Unsent messages count only when there is a sender: with none, the page reads them itself.
+    if (this.stores.inbox.pendingKeys().length || (this.options.sender && this.stores.outbox.unsent().length)) times.push(this.options.clock.now().getTime());
+    return times.length ? new Date(Math.min(...times)) : undefined;
   }
 
   modelName(): string {

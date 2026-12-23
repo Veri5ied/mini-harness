@@ -1,3 +1,4 @@
+import { openDb } from "../src/store/nodeSqlite";
 /**
  * Release evals against the real model (decision 0012). Each scenario runs k times; it passes only
  * if every run passes (pass^k). A simulated person answers Kid's questions and approvals, and
@@ -254,7 +255,7 @@ async function once(scenario: Scenario, env: Record<string, string | undefined>)
   const services = fakeServices();
   scenario.setup?.(services);
   const harness = new Harness({
-    dbPath: ":memory:",
+    db: openDb(":memory:"),
     model: modelFromEnv(env, scenario.compactAt ? { compactAt: scenario.compactAt } : {}),
     packs: ALL_PACKS,
     services,

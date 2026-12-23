@@ -1,0 +1,27 @@
+# Kid on Cloudflare Workers (decision 0025). See docs/deploy.md.
+name = "kid"
+main = "src/cloud/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+rules = [{ type = "Text", globs = ["**/*.html"], fallthrough = true }]
+
+[vars]
+DEFAULT_TIME_ZONE = "Africa/Lagos"
+# Free models only, so nothing is charged. Add more as provider:model, tried in order, e.g.
+# "openrouter:z-ai/glm-5.3:free,openrouter:google/gemini-3.1-flash-lite" (the second one is paid).
+MODELS = "openrouter:z-ai/glm-5.3:free"
+WEB_SEARCH = "off"
+
+[[durable_objects.bindings]]
+name = "KID"
+class_name = "Kid"
+
+# SQLite-backed Durable Objects: the only kind on the Workers Free plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Kid"]
+
+[observability]
+enabled = true

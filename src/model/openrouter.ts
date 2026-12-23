@@ -57,12 +57,13 @@ export class OpenRouterModel implements ModelPort {
   private sleep: (ms: number) => Promise<void>;
 
   constructor(options: { model?: string; apiKey?: string; baseUrl?: string; fetch?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {}) {
-    const apiKey = options.apiKey ?? process.env.OPENROUTER_API_KEY;
+    const apiKey = options.apiKey ?? globalThis.process?.env?.OPENROUTER_API_KEY;
     if (!apiKey) throw new Error("Set OPENROUTER_API_KEY to use OpenRouter");
     this.apiKey = apiKey;
     this.name = options.model ?? OPENROUTER_DEFAULT_MODEL;
     this.baseUrl = options.baseUrl ?? "https://openrouter.ai/api/v1";
-    this.fetch = options.fetch ?? fetch;
+    // Called through a wrapper: on Cloudflare, fetch must not be called with another object as `this`.
+    this.fetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 

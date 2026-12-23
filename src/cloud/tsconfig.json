@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "@cloudflare/workers-types",
+      "node"
+    ],
+    "lib": [
+      "ES2023"
+    ]
+  },
+  "include": [
+    "./**/*.ts",
+    "../**/*.ts"
+  ],
+  "exclude": [
+    "../playground.ts",
+    "../main.ts",
+    "../server.ts",
+    "../domains/httpPage.ts",
+    "../ui/page.ts",
+    "../store/nodeSqlite.ts"
+  ]
+}

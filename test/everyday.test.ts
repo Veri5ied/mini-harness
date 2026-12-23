@@ -145,3 +145,20 @@ describe("repeating reminders", () => {
     expect(t.harness.stores.reminders.upcoming(OWNER)).toHaveLength(1);
   });
 });
+
+describe("when the clock next has work (decision 0025)", () => {
+  it("names the next reminder, and nothing at all once every message is answered", async () => {
+    const t = setup();
+    expect(t.harness.nextWake()).toBeUndefined();
+    t.model
+      .triage(newTask("Reminder", ["reminder_set"]))
+      .agent(call({ name: "reminders_set", input: { text: "call Ada", date: "today", time: "18:00", in_minutes: 0, repeat: "none" } }), say("Set."));
+    t.send("Remind me at 6pm to call Ada");
+    expect(t.harness.nextWake()).toEqual(t.clock.now());
+    await t.harness.settle();
+    expect(t.harness.nextWake()).toEqual(new Date("2026-12-23T17:00:00Z"));
+    t.clock.advance(8 * HOUR);
+    await t.harness.tick();
+    expect(t.harness.nextWake()).toBeUndefined();
+  });
+});

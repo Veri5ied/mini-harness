@@ -1,3 +1,4 @@
+import { openDb } from "./store/nodeSqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { systemClock } from "./core/util";
@@ -46,7 +47,7 @@ const packs = packsFor(services);
 console.log(`Kid's services: ${packs.map((p) => p.name).join(", ") || "none yet (set OPENROUTER_API_KEY for web search)"}`);
 
 const harness = new Harness({
-  dbPath,
+  db: openDb(dbPath),
   model: modelFromEnv(env),
   packs,
   services,

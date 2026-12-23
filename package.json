@@ -11,7 +11,11 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "eval": "tsx evals/run.ts",
-    "play": "tsx src/playground.ts"
+    "play": "tsx src/playground.ts",
+    "invite": "tsx scripts/invite.ts",
+    "cloud:dev": "wrangler dev",
+    "cloud:deploy": "wrangler deploy",
+    "cloud:typecheck": "tsc --noEmit -p src/cloud"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
@@ -19,9 +23,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
   }
 }

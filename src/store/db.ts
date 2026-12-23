@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -149,61 +148,72 @@ CREATE TABLE IF NOT EXISTS spans (
 CREATE INDEX IF NOT EXISTS spans_turn ON spans(turn_id);
 `;
 
+export type Row = Record<string, unknown>;
+
+/**
+ * The SQL engine underneath (decision 0025): node:sqlite on a server, a Durable Object's own SQLite
+ * on Cloudflare. Both are synchronous SQLite, so everything above this line is the same code.
+ */
+export interface SqlDriver {
+  /** Runs a script of statements with no parameters. */
+  script(sql: string): void;
+  run(query: string, params: unknown[]): { changes: number };
+  get(query: string, params: unknown[]): Row | undefined;
+  all(query: string, params: unknown[]): Row[];
+  transaction<T>(fn: () => T): T;
+  close(): void;
+}
+
+/** Adds a column a database made by an earlier version lacks. */
+function addColumn(driver: SqlDriver, table: string, column: string, definition: string): void {
+  try {
+    driver.script(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  } catch (error) {
+    if (!/duplicate column/i.test((error as Error).message)) throw error;
+  }
+}
+
 /** Brings a database made by an earlier version up to this one. Each step runs once. */
-function migrate(sql: DatabaseSync): void {
-  const columns = sql.prepare("PRAGMA table_info(memory)").all().map((c) => String((c as Row).name));
-  if (!columns.includes("about")) sql.exec("ALTER TABLE memory ADD COLUMN about TEXT NOT NULL DEFAULT 'me'");
-  const reminderColumns = sql.prepare("PRAGMA table_info(reminders)").all().map((c) => String((c as Row).name));
-  if (!reminderColumns.includes("repeat")) sql.exec("ALTER TABLE reminders ADD COLUMN repeat TEXT NOT NULL DEFAULT 'none'");
-  sql.exec(`DROP INDEX IF EXISTS memory_current;
+function migrate(driver: SqlDriver): void {
+  addColumn(driver, "memory", "about", "TEXT NOT NULL DEFAULT 'me'");
+  addColumn(driver, "reminders", "repeat", "TEXT NOT NULL DEFAULT 'none'");
+  driver.script(`DROP INDEX IF EXISTS memory_current;
 CREATE UNIQUE INDEX IF NOT EXISTS memory_current_about ON memory(owner_id, about COLLATE NOCASE, key) WHERE valid_to IS NULL;`);
 }
 
-export type Row = Record<string, unknown>;
-
 export class Db {
-  readonly sql: DatabaseSync;
   private depth = 0;
 
-  constructor(path: string) {
-    this.sql = new DatabaseSync(path);
-    this.sql.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    this.sql.exec(SCHEMA);
-    migrate(this.sql);
+  constructor(private driver: SqlDriver) {
+    driver.script(SCHEMA);
+    migrate(driver);
   }
 
   /** Runs `fn` in one transaction. Nested calls join the outer one. */
   tx<T>(fn: () => T): T {
     if (this.depth > 0) return fn();
-    this.sql.exec("BEGIN IMMEDIATE");
     this.depth++;
     try {
-      const out = fn();
-      this.sql.exec("COMMIT");
-      return out;
-    } catch (error) {
-      this.sql.exec("ROLLBACK");
-      throw error;
+      return this.driver.transaction(fn);
     } finally {
       this.depth--;
     }
   }
 
   run(query: string, ...params: unknown[]): { changes: number } {
-    const out = this.sql.prepare(query).run(...(params as never[]));
-    return { changes: Number(out.changes) };
+    return this.driver.run(query, params);
   }
 
   get(query: string, ...params: unknown[]): Row | undefined {
-    return this.sql.prepare(query).get(...(params as never[])) as Row | undefined;
+    return this.driver.get(query, params);
   }
 
   all(query: string, ...params: unknown[]): Row[] {
-    return this.sql.prepare(query).all(...(params as never[])) as Row[];
+    return this.driver.all(query, params);
   }
 
   close(): void {
-    this.sql.close();
+    this.driver.close();
   }
 }
 

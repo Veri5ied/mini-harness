@@ -2,6 +2,7 @@ import { lookup } from "node:dns";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { decode } from "./htmlText";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { DefiniteFailure } from "../tools/tool";
 import { normalUrl, type Page, type PageService } from "./page";
@@ -109,16 +110,6 @@ export class HttpPageReader implements PageService {
     stream.on("error", reject);
   }
 }
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…", copy: "©", naira: "₦" };
-const decode = (text: string) =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, e: string) => {
-    if (e[0] === "#") {
-      const code = e[1] === "x" || e[1] === "X" ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1));
-      return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : whole;
-    }
-    return ENTITIES[e.toLowerCase()] ?? whole;
-  });
 
 /** The readable text of an HTML page, its links and its contacts. Scripts and styles are dropped. */
 export function htmlToPage(html: string, base: string): Page {

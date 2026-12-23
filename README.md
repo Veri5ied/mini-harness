@@ -35,6 +35,7 @@ message / reply / approval / timer
 | Each caller acts only as themself | one token per owner; the body can't name another | 0011 |
 | A crisis gets help first, and care after | a phrase guard before any model; then replies with no tools until the person moves on | 0014, 0020 |
 | Sums, conversions and dates are exact | worked out in code; the model only reads the answer | 0023 |
+| Each person's data is apart from everyone else's | one Durable Object and SQLite per person on Cloudflare | 0025 |
 | The shared playground serves only people with the code | refuses to face a network without one | 0024 |
 | Kid opens only links it was given, never private addresses | URLs from the person, a search or a page; addresses checked as the socket connects | 0022 |
 | A reminder arrives once, at the person's local time | code converts local time, the harness sends it with no model call | 0022 |
@@ -161,5 +162,6 @@ docs/            decisions and research
 
 ## Deploy
 
-To share the playground, see [docs/deploy.md](docs/deploy.md): a Cloudflare Tunnel from your Mac in
-five minutes, or Fly.io always on. Both run behind an access code.
+Kid runs free on Cloudflare Workers: one Durable Object per person, holding that person's own
+SQLite (memory, tasks, reminders, lists), with alarms as the clock and invite links as accounts.
+See [docs/deploy.md](docs/deploy.md) and decision 0025.
