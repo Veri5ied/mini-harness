@@ -17,6 +17,8 @@ export interface ModelResponse {
   /** Totals across every sampling step of the call, a compaction summary included. */
   usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; compactions: number; costUsd?: number };
   model: string;
+  /** Set by FallbackModel when earlier models failed: which, and why. */
+  fellBackFrom?: string[];
 }
 
 /** The only door to a model. Tests pass a scripted one; production passes Claude. */

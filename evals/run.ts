@@ -5,6 +5,8 @@
  *
  *   EVAL_CONFIRM=1 K=3 npm run eval
  *   EVAL_CONFIRM=1 SCENARIO=2 npm run eval    (one scenario, by number)
+ *   EVAL_CONFIRM=1 EVAL_MODELS=anthropic:claude-opus-5-6,openrouter:z-ai/glm-5.3:free npm run eval
+ *                                              (every scenario on each model, then a table)
  *
  * This spends real money. Each scenario's line reports its average tokens, cost and time per run.
  */
@@ -189,12 +191,12 @@ interface Measured {
   seconds: number;
 }
 
-async function once(scenario: Scenario): Promise<Measured> {
+async function once(scenario: Scenario, env: Record<string, string | undefined>): Promise<Measured> {
   const services = fakeServices();
   scenario.setup?.(services);
   const harness = new Harness({
     dbPath: ":memory:",
-    model: modelFromEnv(process.env, scenario.compactAt ? { compactAt: scenario.compactAt } : {}),
+    model: modelFromEnv(env, scenario.compactAt ? { compactAt: scenario.compactAt } : {}),
     packs: DEFAULT_PACKS,
     services,
     clock: { now: () => new Date() },
@@ -275,11 +277,17 @@ async function main() {
   const k = Number(process.env.K ?? 3);
   let allPassed = true;
   const only = process.env.SCENARIO;
+  // Each model on its own, never as a chain: the point is to see how each one does.
+  const models = process.env.EVAL_MODELS ? process.env.EVAL_MODELS.split(",").map((m) => m.trim()).filter(Boolean) : [undefined];
+  const table = new Map<string, string[]>();
+  for (const entry of models) {
+    const env = entry ? { ...process.env, MODELS: entry } : process.env;
+    if (entry) console.log(`\n== ${entry}`);
   for (const [index, scenario] of SCENARIOS.entries()) {
     if (only !== undefined && String(index + 1) !== only) continue;
     const runs: Measured[] = [];
     for (let i = 0; i < k; i++) {
-      runs.push(await once(scenario).catch((error: Error) => ({ failure: `crashed: ${error.message}`, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, seconds: 0 })));
+      runs.push(await once(scenario, env).catch((error: Error) => ({ failure: `crashed: ${error.message}`, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, seconds: 0 })));
     }
     const failures = runs.flatMap((r) => (r.failure ? [r.failure] : []));
     const avg = (pick: (r: Measured) => number) => runs.reduce((s, r) => s + pick(r), 0) / runs.length;
@@ -290,6 +298,14 @@ async function main() {
         `  ~${Math.round(avg((r) => r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens) / 1000)}k in, ${Math.round(avg((r) => r.outputTokens) / 1000)}k out, ~$${cost.toFixed(3)}, ${avg((r) => r.seconds).toFixed(0)}s per run` +
         (failures.length ? `\n      ${failures.join("\n      ")}` : ""),
     );
+    const row = `${String(index + 1).padStart(2)}. ${scenario.name}`;
+    table.set(row, [...(table.get(row) ?? []), `${k - failures.length}/${k}`]);
+  }
+  }
+  if (models.length > 1) {
+    const width = Math.max(...[...table.keys()].map((r) => r.length));
+    console.log(`\n${"".padEnd(width)}  ${models.map((m) => m!.split(":").slice(1).join(":")).join("  |  ")}`);
+    for (const [row, cells] of table) console.log(`${row.padEnd(width)}  ${cells.map((c, i) => c.padEnd(models[i]!.split(":").slice(1).join(":").length)).join("  |  ")}`);
   }
   process.exitCode = allPassed ? 0 : 1;
 }

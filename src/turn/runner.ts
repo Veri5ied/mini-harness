@@ -37,6 +37,8 @@ export interface TurnState {
   news: { key: string; text: string }[];
   /** One budget per turn, shared by every pass through the agent loop. */
   budget: { modelCalls: number; startedAt: number };
+  /** How often each tool and input was called this turn, to stop a model that loops. */
+  calls?: Map<string, number>;
 }
 
 export interface LoopStep {

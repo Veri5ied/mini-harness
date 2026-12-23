@@ -98,7 +98,8 @@ export class OpenRouterModel implements ModelPort {
     const usage = data.usage ?? {};
     const cached = usage.prompt_tokens_details?.cached_tokens ?? 0;
     return {
-      stopReason: unreadable ? "schema_enforcement_failed" : (STOP[finish] ?? finish),
+      // Trust what came back over the label: some providers say "stop" and send tool calls, or the reverse.
+      stopReason: unreadable ? "schema_enforcement_failed" : choice?.message?.tool_calls?.length ? "tool_use" : finish === "tool_calls" ? "end_turn" : (STOP[finish] ?? finish),
       content,
       model: data.model ?? this.name,
       usage: {

@@ -43,6 +43,8 @@ async function loop(state: TurnState, deps: Deps): Promise<LoopStop> {
         [ATTR.finishReason]: [out.stopReason],
         "harness.compactions": out.usage.compactions,
         [ATTR.toolCalls]: out.content.filter((b) => b.type === "tool_use").map((b) => (b as ToolUse).name),
+        [ATTR.responseModel]: out.model,
+        ...(out.fellBackFrom ? { [ATTR.fellBackFrom]: out.fellBackFrom } : {}),
         ...(out.usage.costUsd != null ? { [ATTR.costUsd]: out.usage.costUsd } : {}),
       });
       return out;
@@ -61,6 +63,8 @@ async function loop(state: TurnState, deps: Deps): Promise<LoopStop> {
         continue;
       case "tool_use": {
         const uses = response.content.filter((b): b is ToolUse => b.type === "tool_use");
+        // Some providers say "tool calls" and send none. That is a finished answer, not a call.
+        if (uses.length === 0) return { kind: "plan_finished", text: textOf(response.content) };
         const stop = await answer(uses, state, deps);
         if (stop) return stop;
         continue;

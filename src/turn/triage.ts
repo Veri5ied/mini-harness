@@ -40,19 +40,28 @@ export function triageStep(tools: ToolRegistry): LoopStep {
       const listed = open.length
         ? open.map((t) => `- ${t.id}: ${t.title} (${t.state}${t.wait ? `, waiting for ${t.wait.for}` : ""})`).join("\n")
         : "(none)";
-      const response = await deps.model.complete({
-        purpose: "triage",
-        system,
-        format,
-        messages: [{ role: "user", content: `Open tasks:\n${listed}\n\nNew message from the person:\n${text}` }],
-      });
+      const ask = [{ role: "user" as const, content: `Open tasks:\n${listed}\n\nNew message from the person:\n${text}` }];
+      let response = await deps.model.complete({ purpose: "triage", system, format, messages: ask });
       state.budget.modelCalls++;
+      // A model that ignores the format gets one more try, told exactly what was wrong.
+      if (response.stopReason === "end_turn" && !parseDecision(schema, textOf(response.content), response.stopReason)) {
+        span.set({ "harness.triage.retried": true });
+        response = await deps.model.complete({
+          purpose: "triage",
+          system,
+          format,
+          messages: [...ask, { role: "assistant", content: textOf(response.content) || "(empty)" }, { role: "user", content: TRIAGE_AGAIN }],
+        });
+        state.budget.modelCalls++;
+      }
       span.set({
         [ATTR.inputTokens]: response.usage.inputTokens,
         [ATTR.outputTokens]: response.usage.outputTokens,
         [ATTR.cacheReadTokens]: response.usage.cacheReadTokens,
         [ATTR.cacheWriteTokens]: response.usage.cacheWriteTokens,
         [ATTR.finishReason]: [response.stopReason],
+        [ATTR.responseModel]: response.model,
+        ...(response.fellBackFrom ? { [ATTR.fellBackFrom]: response.fellBackFrom } : {}),
         ...(response.usage.costUsd != null ? { [ATTR.costUsd]: response.usage.costUsd } : {}),
       });
       const parsed = parseDecision(schema, textOf(response.content), response.stopReason);
@@ -94,12 +103,21 @@ export function triageStep(tools: ToolRegistry): LoopStep {
   };
 }
 
-function parseDecision(schema: ReturnType<typeof triageSchemaFor>, text: string, stopReason: string): TriageDecision | undefined {
+const TRIAGE_AGAIN = "That could not be read. Reply with only the JSON object the schema describes: no other text, no code fences.";
+
+/**
+ * The decision, from a model that may wrap its JSON in prose or code fences. Only an object that
+ * passes the schema counts.
+ */
+export function parseDecision(schema: ReturnType<typeof triageSchemaFor>, text: string, stopReason: string): TriageDecision | undefined {
   if (stopReason !== "end_turn") return undefined;
-  try {
-    const parsed = schema.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
+  for (const candidate of [text, text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)]) {
+    try {
+      const parsed = schema.safeParse(JSON.parse(candidate));
+      if (parsed.success) return parsed.data;
+    } catch {
+      // try the next candidate
+    }
   }
+  return undefined;
 }

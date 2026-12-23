@@ -24,6 +24,8 @@ export const ATTR = {
   actionState: "harness.action.state",
   approvalId: "harness.approval.id",
   costUsd: "harness.cost_usd",
+  responseModel: "gen_ai.response.model",
+  fellBackFrom: "harness.model.fell_back_from",
   toolCalls: "harness.tool_calls",
   triageDecision: "harness.triage.decision",
 } as const;

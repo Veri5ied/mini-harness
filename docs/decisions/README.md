@@ -20,5 +20,6 @@ only through a new record that replaces it.
 | [0012](0012-evals-and-tracing.md) | How do we know it works? | Scripted tests on every change, pass^k evals before release |
 | [0013](0013-domain-packs.md) | How does one harness serve every domain? | The core knows no domain; each domain is a pack of tools |
 | [0014](0014-crisis-guard.md) | What happens on a message about self-harm? | Help first, before any model call; nothing else runs |
-| [0015](0015-live-view.md) | How do people see the harness work? | One page on the harness's own data, and a free demo |
+| [0015](0015-live-view.md) | How do people see the harness work? | A chat on real calls, with the harness on screen beside it |
 | [0016](0016-openrouter.md) | How do we run on another provider? | One more adapter behind the model port; Claude stays the default |
+| [0017](0017-any-model.md) | Does the harness hold up whatever the model? | Check what the model did, never what it says; fall back down a list |

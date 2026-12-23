@@ -4,10 +4,13 @@
  *
  *   npm run play                          Claude (ant auth login, or set ANTHROPIC_API_KEY)
  *   PROVIDER=openrouter npm run play      OpenRouter (set OPENROUTER_API_KEY; MODEL picks the model)
+ *   MODELS=anthropic:claude-opus-5-6,openrouter:z-ai/glm-5.3:free npm run play
+ *                                         a chain: when one can't be reached, the next answers
  *
  * Then open http://localhost:3000/ui. It listens on 127.0.0.1 only: the page needs no token, so it
  * must never face a network.
  */
+import { systemClock } from "./core/util";
 import { DEFAULT_PACKS, type FakeServices, fakeServices } from "./domains";
 import { Harness } from "./harness";
 import { modelFromEnv } from "./model/choose";
@@ -26,9 +29,6 @@ try {
   process.exit(1);
 }
 
-/** Real time plus however far the viewer has skipped ahead, so timers can fire on demand. */
-let skippedMs = 0;
-const clock = { now: () => new Date(Date.now() + skippedMs) };
 
 /** Things to try. Each is a real message; some also set up the fake services first. */
 interface Suggestion {
@@ -44,7 +44,7 @@ const SUGGESTIONS: Record<string, Suggestion> = {
   lost: {
     label: "Lost answer",
     text: "Book a table for 2 on Victoria Island tomorrow at 7pm",
-    shows: "The booking's answer gets lost. Kid checks before anything else and never books twice. Skip 1 min after approving.",
+    shows: "The booking's answer gets lost. A minute later Kid checks with the venue, and never books twice.",
     setup: (s) => {
       s.dining.loseNextAnswer = true;
     },
@@ -61,7 +61,7 @@ const SUGGESTIONS: Record<string, Suggestion> = {
 const GENERIC_VENUE_REPLY = "Hello! Yes, we can do that. Shall we hold it under your name?";
 
 const services = fakeServices();
-const harness = new Harness({ dbPath: ":memory:", model, packs: DEFAULT_PACKS, services, clock, log: () => {} });
+const harness = new Harness({ dbPath: ":memory:", model, packs: DEFAULT_PACKS, services, clock: systemClock, log: () => {} });
 
 let chats = 0;
 let chat = { owner: `you_${++chats}`, venueSays: undefined as string | undefined, replied: new Set<string>() };
@@ -70,7 +70,7 @@ const app = buildServer(harness, { owners: {}, ui: "public" });
 
 app.get("/v1/play", async () => ({
   model: model.name,
-  provider: process.env.PROVIDER ?? "anthropic",
+  provider: process.env.MODELS ? "chain" : (process.env.PROVIDER ?? "anthropic"),
   owner: chat.owner,
   suggestions: Object.entries(SUGGESTIONS).map(([name, s]) => ({ name, label: s.label, text: s.text, shows: s.shows })),
 }));
@@ -97,11 +97,6 @@ app.post("/v1/play/new", async () => {
 app.post<{ Params: { id: string }; Body: { decision: "approved" | "declined" } }>("/v1/play/approvals/:id", async (request) =>
   harness.decideApproval({ ownerId: chat.owner, approvalId: request.params.id, decision: request.body.decision }),
 );
-
-app.post<{ Body: { ms: number } }>("/v1/play/skip", async (request) => {
-  skippedMs += Math.max(0, Math.min(Number(request.body?.ms) || 0, 30 * 24 * 3600_000));
-  return { now: clock.now().toISOString() };
-});
 
 /** The harness's clock: fire timers, run turns, and let fake venues answer what Kid sent them. */
 setInterval(() => {

@@ -49,6 +49,7 @@ npm test
 npm run play                                   # Claude: ant auth login, or set ANTHROPIC_API_KEY
 PROVIDER=openrouter npm run play               # OpenRouter: set OPENROUTER_API_KEY
 PROVIDER=openrouter MODEL=z-ai/glm-5.3:free npm run play   # a free model
+MODELS=anthropic:claude-opus-5-6,openrouter:z-ai/glm-5.3:free npm run play   # Claude, and a free model when Claude can't answer
 ```
 
 Then open http://localhost:3000/ui and talk to Kid. Every model call is a real one; the services
@@ -58,8 +59,7 @@ are fakes, so nothing is booked or sent. It listens on 127.0.0.1 only.
   what it decided, each tool it used or prepared, and each check. Open a step to see the model,
   time, tokens, cost, the tool's input and what it returned. Approve or decline in the chat.
 - **Inside the harness**, always beside the chat: what it is doing right now, the turn runner,
-  tasks with their checks and waits, the action ledger, timers and the raw trace. The skip
-  buttons move the harness clock forward, so reconcile timers fire and waits give up.
+  tasks with their checks and waits, the action ledger, timers counting down, and the raw trace.
 - **Things to try**: book a table, a lost answer, prompt injection, a vague request, remember.
 
 On the real server the same page is at `/ui`, and its data is for the operator only: open

@@ -91,7 +91,6 @@
 
   /* inspector */
   .drawer { width: 420px; flex: none; background: #1b1b1b; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
-  .drawer.closed { display: none; }
   .now { margin: 2px 18px 4px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 13.5px; display: flex; gap: 10px; align-items: center; }
   .now.idle { background: var(--raised); color: var(--muted); }
   .drawer header { padding: 16px 18px 6px; }
@@ -123,7 +122,6 @@
     <span class="pill" title="The services are fakes: nothing is really booked or sent"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>fake services</span>
     <span class="spacer"></span>
     <button class="icon-btn" id="new" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
-    <button class="text-btn on" id="inspect-btn">Inspect</button>
   </header>
   <div class="thread" id="thread"></div>
   <div class="error" id="error"></div>
@@ -142,7 +140,7 @@
  </div>
 
   <aside class="drawer" id="drawer">
-    <header><span class="name">Inside the harness</span><span class="spacer"></span><span class="faint mono" id="clock"></span><button class="icon-btn" id="close" title="Hide"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+    <header><span class="name">Inside the harness</span><span class="spacer"></span></header>
     <div class="now idle" id="now">Idle.</div>
     <div class="body">
       <div><h3>Turn runner</h3>
@@ -154,7 +152,6 @@
           <li data-n="exit"><span class="dot"></span><div>Exit<small>code checks the task is really done</small></div></li>
         </ol>
       </div>
-      <div><h3>Clock</h3><div style="display:flex;gap:8px"><button class="text-btn" data-skip="61000" title="Reconcile timers fire">Skip 1 min</button><button class="text-btn" data-skip="90000000" title="Waits give up">Skip 25 h</button></div></div>
       <div><h3>Tasks</h3><div id="tasks"></div></div>
       <div><h3>Action ledger</h3><div id="actions"></div></div>
       <div><h3>Timers</h3><div id="timers"></div></div>
@@ -220,7 +217,8 @@
     return kvRows([
       ["model", it.model], ["took", secs(it.ms)],
       ["tokens", it.tokensIn != null ? num(it.tokensIn + (it.cachedIn || 0)) + " in" + (it.cachedIn ? " (" + num(it.cachedIn) + " cached)" : "") + " · " + num(it.tokensOut) + " out" : ""],
-      ["cost", it.costUsd != null ? "$" + it.costUsd.toFixed(4) : ""], ["stopped", it.stop]
+      ["cost", it.costUsd != null ? "$" + it.costUsd.toFixed(4) : ""], ["stopped", it.stop],
+      ["fell back", it.fellBackFrom ? it.fellBackFrom.join("\n") : ""]
     ]);
   }
   var TRIAGE = { new_task: "a new task", existing_task: "part of an open task", reply: "just a reply", unreadable: "unclear" };
@@ -233,13 +231,14 @@
       return step(key, "bulb", ["Understood: " + (TRIAGE[it.triage.decision] || it.triage.decision)].concat(title), [el("span", { class: "note", text: secs(it.ms) })], usage(it));
     }
     var what, details = usage(it);
+    var fell = it.fellBackFrom ? [el("span", { class: "note", style: "color:var(--warn)", text: "answered by " + it.model })] : [];
     if (it.calls && it.calls.length) {
       what = ["Thought, then chose "].concat(it.calls.map(function (c, i) { return el("span", { class: "chip", text: c.name }); }));
       it.calls.forEach(function (c) { details.push(el("div", {}, [el("span", { class: "k", text: c.name }), el("code", { text: args(c.input) || "no input" })])); });
       if (it.said) details.push(el("div", {}, [el("span", { class: "k", text: "said" }), it.said]));
     } else if (it.stop === "refusal") what = [el("span", { class: "bad", text: "Refused" })];
     else what = ["Thought, then wrote the answer"];
-    return step(key, "bulb", what, [el("span", { class: "note", text: secs(it.ms) })], details);
+    return step(key, "bulb", what, fell.concat([el("span", { class: "note", text: secs(it.ms) })]), details);
   }
 
   var STATE_WORDS = { proposed: "waiting for your OK", confirmed: "done", unknown: "answer lost, checking", failed: "the service said no", expired: "approval expired", rejected: "declined" };
@@ -350,7 +349,9 @@
   }
   var TIMER = { reconcile: "check the last step", give_up: "give up waiting", "continue": "next turn" };
   function drawTimers(s) {
-    fill("timers", s.timers.map(function (t) { return el("div", { class: "timer" + (t.fired ? " fired" : "") }, [el("span", { text: TIMER[t.kind] || t.kind }), el("span", { text: when(t.fireAt) })]); }), "None set.");
+    fill("timers", s.timers.map(function (t) {
+      return el("div", { class: "timer" + (t.fired ? " fired" : "") }, [el("span", { text: TIMER[t.kind] || t.kind }), t.fired ? el("span", { text: "fired" }) : el("span", { "data-fire": t.fireAt, text: "" })]);
+    }), "None set.");
   }
   function drawTrace(s) {
     fill("trace", s.turns.flatMap(function (t) {
@@ -375,18 +376,13 @@
     post("/v1/play/say", { text: text });
   }
   document.getElementById("new").addEventListener("click", function () { post("/v1/play/new").then(loadPlay); });
-  var drawer = document.getElementById("drawer"), inspectBtn = document.getElementById("inspect-btn");
-  function toggle(open) { drawer.classList.toggle("closed", !open); inspectBtn.classList.toggle("on", open); }
-  inspectBtn.addEventListener("click", function () { toggle(drawer.classList.contains("closed")); });
-  document.getElementById("close").addEventListener("click", function () { toggle(false); });
-  document.querySelectorAll("[data-skip]").forEach(function (b) { b.addEventListener("click", function () { post("/v1/play/skip", { ms: Number(b.getAttribute("data-skip")) }); }); });
 
   function loadPlay() {
     return fetch("/v1/play").then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(function (p) {
       var changed = !play || play.owner !== p.owner;
       play = p;
       document.getElementById("model").textContent = p.model;
-      document.getElementById("provider").textContent = p.provider === "openrouter" ? "OpenRouter" : "Anthropic";
+      document.getElementById("provider").textContent = { openrouter: "OpenRouter", anthropic: "Anthropic", chain: "with fallbacks" }[p.provider] || p.provider;
       if (changed) { seen = {}; openKeys = {}; }
       fill("suggest", p.suggestions.map(function (sg) {
         return el("button", { title: sg.shows, text: sg.label, onclick: function () { post("/v1/play/say", { suggestion: sg.name }); } });
@@ -399,7 +395,18 @@
     });
   }
 
+  function inTime(ms) {
+    var s = Math.round(ms / 1000);
+    if (s < 60) return s + " s";
+    if (s < 3600) return Math.round(s / 60) + " min";
+    if (s < 172800) return Math.round(s / 3600) + " h";
+    return Math.round(s / 86400) + " days";
+  }
   setInterval(function () {
+    document.querySelectorAll("[data-fire]").forEach(function (e) {
+      var left = Date.parse(e.getAttribute("data-fire")) - Date.now();
+      e.textContent = left > 0 ? "in " + inTime(left) : "now";
+    });
     document.querySelectorAll("[data-since]").forEach(function (e) {
       var s = (Date.now() - Date.parse(e.getAttribute("data-since"))) / 1000;
       e.textContent = s > 0 && s < 3600 ? s.toFixed(1) + "s" : "";
@@ -413,7 +420,6 @@
       return r.json();
     }).then(function (s) {
       document.getElementById("error").textContent = "";
-      document.getElementById("clock").textContent = when(s.now);
       // Redraw a part only when its own data changed, so nothing jumps under the pointer.
       var parts = { thread: [s.story, s.approvals, s.inboxPending], runner: [s.running.map(function (r) { return r.name; }), s.turns[0] && s.turns[0].turnId, s.inboxPending],
         tasks: s.tasks, actions: s.actions, timers: s.timers, trace: s.turns.map(function (t) { return t.turnId + t.spans.length; }) };

@@ -26,6 +26,7 @@ export type StoryItem =
       tokensOut?: number;
       costUsd?: number;
       stop?: string;
+      fellBackFrom?: string[];
       triage?: { decision: string; taskTitle?: string };
       said?: string;
       thought?: boolean;
@@ -122,7 +123,8 @@ export function buildStory(harness: Harness, ownerId: string | undefined, turnId
         kind: "model",
         at,
         purpose,
-        model: String(s.attrs[ATTR.model] ?? ""),
+        model: String(s.attrs[ATTR.responseModel] ?? s.attrs[ATTR.model] ?? ""),
+        ...(Array.isArray(s.attrs[ATTR.fellBackFrom]) ? { fellBackFrom: s.attrs[ATTR.fellBackFrom] as string[] } : {}),
         running,
         ms: ms(s),
         tokensIn: num(s.attrs[ATTR.inputTokens]),

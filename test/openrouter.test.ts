@@ -66,3 +66,16 @@ describe("the OpenRouter model", () => {
     expect(() => modelFromEnv({ PROVIDER: "openrouter" })).toThrow("OPENROUTER_API_KEY");
   });
 });
+
+describe("the OpenRouter model's stop reason", () => {
+  it("trusts what came back over the provider's label", async () => {
+    const { fn } = fakeFetch(
+      { body: choice({ tool_calls: [{ id: "c1", function: { name: "t", arguments: "{}" } }] }, "stop") },
+      { body: choice({ content: "Done." }, "tool_calls") },
+    );
+    const model = new OpenRouterModel({ apiKey: "k", fetch: fn });
+    const ask = { purpose: "agent" as const, system: "s", messages: [{ role: "user" as const, content: "hi" }] };
+    expect((await model.complete(ask)).stopReason).toBe("tool_use");
+    expect((await model.complete(ask)).stopReason).toBe("end_turn");
+  });
+});

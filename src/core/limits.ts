@@ -22,3 +22,6 @@ export const MAX_TOOL_RESULT_CHARS = 20_000;
 /** After a turn crashes, its key waits this long before it runs again, doubling each time. */
 export const CRASH_BACKOFF_MS = 2_000;
 export const CRASH_BACKOFF_MAX_MS = 60_000;
+
+/** The same tool with the same input, this many times in one turn, is a loop: the next is refused. */
+export const MAX_SAME_CALL_PER_TURN = 2;

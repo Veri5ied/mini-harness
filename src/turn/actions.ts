@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { APPROVAL_TTL_MS, MAX_TOOL_RESULT_CHARS } from "../core/limits";
+import { APPROVAL_TTL_MS, MAX_TOOL_RESULT_CHARS, MAX_SAME_CALL_PER_TURN } from "../core/limits";
 import type { Action, Target, Task, Wait } from "../core/types";
 import { addMs, hashOf } from "../core/util";
 import { DefiniteFailure, type Tool, type ToolContext, type ToolOutcome } from "../tools/tool";
@@ -57,7 +57,17 @@ export async function runUse(use: ToolUse, state: TurnState, deps: Deps): Promis
   return deps.tracer.span(state.turnId, `execute_tool ${use.name}`, { [ATTR.operation]: "execute_tool", [ATTR.toolName]: use.name, [ATTR.toolCallId]: use.id }, async (span) => {
     const task = deps.stores.tasks.get(state.taskId!)!;
     const tool = deps.tools.get(use.name);
-    if (!tool) return { result: resultOf(use, `There is no tool called ${use.name}.`, true) };
+    // Name the real tools, so a model that guessed a name can correct itself.
+    if (!tool) return { result: resultOf(use, `There is no tool called ${use.name}. The tools are: ${deps.tools.specs().map((s) => s.name).join(", ")}.`, true) };
+
+    const callKey = hashOf({ tool: use.name, input: use.input });
+    state.calls ??= new Map();
+    const times = (state.calls.get(callKey) ?? 0) + 1;
+    state.calls.set(callKey, times);
+    if (times > MAX_SAME_CALL_PER_TURN) {
+      span.set({ "harness.loop_refused": true });
+      return { result: resultOf(use, `You already called ${use.name} with exactly this input ${times - 1} times this turn. Use those results, change the input, or finish.`, true) };
+    }
 
     const parsed = tool.input.safeParse(use.input);
     if (!parsed.success) {
