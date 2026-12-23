@@ -51,7 +51,9 @@ export class Harness {
     this.tracer = new Tracer(db, options.clock);
     this.tools = new ToolRegistry(options.packs);
     // Built-in services run on the harness's own database, so they are always connected (decision 0022).
-    const services = { reminders: this.stores.reminders, lists: this.stores.lists, ...options.services };
+    // They join the caller's own object rather than a copy: a service the host connects later, such
+    // as web search once a key is picked, must reach the tools.
+    const services = Object.assign(options.services, { reminders: this.stores.reminders, lists: this.stores.lists });
     this.deps = {
       stores: this.stores,
       model: options.model,
@@ -206,7 +208,7 @@ export class Harness {
       const wait = Math.min(CRASH_BACKOFF_MS * 2 ** (crashes - 1), CRASH_BACKOFF_MAX_MS);
       for (const k of keys) this.backoff.set(k, { crashes, until: this.options.clock.now().getTime() + wait });
       if (state.taskId) this.recordCrash(state.taskId, turnId, error as Error);
-      else if (crashes >= MAX_CRASHES_IN_A_ROW) this.giveUpOnMessage(key, ownerId);
+      else if (crashes >= MAX_CRASHES_IN_A_ROW) this.giveUpOnMessage(key, ownerId, error as Error);
       return true;
     } finally {
       this.stores.leases.release(key, turnId);
@@ -218,11 +220,11 @@ export class Harness {
    * A new message whose turn keeps crashing before any task exists, most often because the model
    * can't be reached. Tell the person, and let the message go rather than retry it forever.
    */
-  private giveUpOnMessage(key: string, ownerId: string): void {
+  private giveUpOnMessage(key: string, ownerId: string, error: Error): void {
     const item = this.stores.inbox.untaken(ownerId)[0];
     if (item) {
       this.stores.db.tx(() => {
-        this.stores.outbox.enqueue({ key: `unreachable:${item.id}`, ownerId, taskId: null, text: WORDS.unreachable() });
+        this.stores.outbox.enqueue({ key: `unreachable:${item.id}`, ownerId, taskId: null, text: WORDS.unreachable(error.message, this.options.model.name) });
         this.stores.inbox.consume(item.id);
       });
     }

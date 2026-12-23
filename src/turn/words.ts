@@ -10,7 +10,16 @@ export const WORDS = {
   checking: () => "I'm checking whether the last step went through before I do anything else.",
   longer: () => "This is taking longer than usual. I'll carry on in a moment.",
   failed: (title: string, reason: string) => `I couldn't finish "${title}": ${reason}.`,
-  unreachable: () => "I can't reach my model right now, so I couldn't act on that message. Please send it again in a little while.",
+  /** Why the model didn't answer, in the person's terms, when the provider said (decision 0026). */
+  unreachable: (error = "", model = "") => {
+    const named = model ? ` (${model})` : "";
+    if (/\b429\b|rate.?limit/i.test(error))
+      return `The model you picked${named} is rate-limited by its provider right now, which happens often with free models, so I couldn't act on that message. Send it again in a minute, or pick another model.`;
+    if (/\b40[14]\b|cannot be used|not a valid model|no endpoints/i.test(error))
+      return `The model you picked${named} can't take this kind of request, so I couldn't act on that message. Please pick another model.`;
+    if (/\b402\b|credits|insufficient/i.test(error)) return `Your OpenRouter account is out of credits for the model you picked${named}. Pick a free model, or add credits on OpenRouter.`;
+    return "I can't reach my model right now, so I couldn't act on that message. Please send it again in a little while.";
+  },
   crashed: (title: string) => `Something went wrong on my side with "${title}", so I've stopped it.`,
   done: () => "Done.",
   reminder: (text: string) => `⏰ Reminder: ${text}`,

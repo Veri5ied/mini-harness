@@ -198,6 +198,8 @@ export async function listOpenRouterModels(fetchFn: typeof fetch = fetch): Promi
   return body.data
     .filter((m) => {
       const can = m.supported_parameters ?? [];
+      // Batch variants answer only OpenRouter's batch API, never a chat (found in use: 404).
+      if (/:batch$/i.test(m.id)) return false;
       return can.includes("tools") && (can.includes("response_format") || can.includes("structured_outputs"));
     })
     .map((m) => {
