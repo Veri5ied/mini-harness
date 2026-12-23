@@ -19,9 +19,10 @@ model can't skip.
 - **Remembering is a field.** Triage's answer has a required `remember` list. The harness saves
   each fact before anything is said, and every triage call sees what is remembered, so a quick
   reply can recall it.
-- **"I can't" is a tool.** `cannot_do(reason, found)` ends the task as not done. The harness says
-  so first, then passes on what Kid found, such as hotels to call. Kid's free-text last words are
-  never passed on after a failed check, because a model that only claims success would be believed.
+- **"I can't" is a tool.** `cannot_do(reason, found)` ends the task as not done and sends Kid's
+  reason and findings as one plain reply. The tool can only say "I couldn't", so no status line is
+  needed to keep a false "done" out. Kid's free text after a failed check is never sent: a model
+  that only claims success would be believed, so there the harness speaks for itself.
 - **Checks must fit.** Triage is told a table is not a hotel room: a check that doesn't fit the
   request is what made the hotel task fail in words about a table.
 - **Failures in words.** A task that ends without its check says what never happened in plain

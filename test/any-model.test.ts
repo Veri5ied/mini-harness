@@ -74,7 +74,7 @@ describe("tool calls with any model", () => {
 });
 
 describe("saying it can't be done (decision 0018)", () => {
-  it("ends the task as not done in the harness's words, then passes on what Kid found", async () => {
+  it("ends the task as not done and sends Kid's reason and findings as one plain reply", async () => {
     const t = setup();
     t.model
       .triage(newTask("Book a hotel in Port Harcourt", ["booking_confirmation"]))
@@ -85,6 +85,6 @@ describe("saying it can't be done (decision 0018)", () => {
     t.send("Book a hotel for me in Port Harcourt");
     await t.harness.settle();
     expect(t.onlyTask().state).toBe("failed");
-    expect(t.said()).toEqual(['I couldn\'t finish "Book a hotel in Port Harcourt": I have no way to book hotels.', "Coral Reef Hotel, GRA: +234 816 282 3170"]);
+    expect(t.said()).toEqual(["I have no way to book hotels. Coral Reef Hotel, GRA: +234 816 282 3170"]);
   });
 });

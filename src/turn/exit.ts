@@ -79,10 +79,15 @@ export const exit: LoopStep = {
         return fail(task, stop.reason, deps);
 
       case "cannot": {
-        // The harness's words first; then what Kid found, which is still worth having.
-        const end = fail(task, stop.reason.replace(/[.\s]+$/, ""), deps);
-        if (stop.found.trim()) tell(`found:${task.id}`, stop.found.trim());
-        return end;
+        // cannot_do can only say "I couldn't", so Kid's own words are safe to send as they are:
+        // no status line is needed to keep a false "done" out (decision 0018).
+        const reason = stop.reason.trim().replace(/[.\s]+$/, "");
+        const found = stop.found.trim();
+        stores.db.tx(() => {
+          stores.tasks.update(task, { state: "failed", wait: null });
+          tell(`final:${task.id}`, found ? `${reason}. ${found}` : `${reason}.`);
+        });
+        return { kind: "end" };
       }
 
       case "plan_finished": {
