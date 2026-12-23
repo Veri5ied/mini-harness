@@ -1,4 +1,4 @@
-import { LEASE_MS } from "./core/limits";
+import { CRASH_BACKOFF_MAX_MS, CRASH_BACKOFF_MS, LEASE_MS } from "./core/limits";
 import type { Clock } from "./core/util";
 import { newId } from "./core/util";
 import type { ModelPort } from "./model/model";
@@ -121,11 +121,18 @@ export class Harness {
     }
   }
 
+  /**
+   * Keys whose last turn crashed, and when they may run again. In memory: after a restart a key
+   * gets one early try, which is what a restart is for.
+   */
+  private backoff = new Map<string, { crashes: number; until: number }>();
+
   /** Inbox work, plus tasks left active by a turn that crashed (decision 0003). */
   private workKeys(): string[] {
     const keys = new Set(this.stores.inbox.pendingKeys());
     for (const task of this.stores.tasks.active()) if (!this.stores.leases.held(`task:${task.id}`)) keys.add(`task:${task.id}`);
-    return [...keys];
+    const now = this.options.clock.now().getTime();
+    return [...keys].filter((key) => (this.backoff.get(key)?.until ?? 0) <= now);
   }
 
   private async runKey(key: string): Promise<boolean> {
@@ -153,15 +160,38 @@ export class Harness {
       });
       if (state.taskId) this.stores.conversation.append(state.taskId, { kind: "event", event: { type: "turn_ended", turn: turnId, outcome: outcome.kind } });
       this.options.log?.({ turnId, key, outcome: outcome.kind, ran, taskId: state.taskId });
+      this.backoff.delete(key);
+      if (state.taskId) this.backoff.delete(`task:${state.taskId}`);
       return true;
     } catch (error) {
       this.options.log?.({ turnId, key, error: (error as Error).message });
+      // The task the turn reached waits too, whichever key ran it, so it can't rerun at once.
+      const keys = state.taskId ? [key, `task:${state.taskId}`] : [key];
+      const crashes = Math.max(...keys.map((k) => this.backoff.get(k)?.crashes ?? 0)) + 1;
+      const wait = Math.min(CRASH_BACKOFF_MS * 2 ** (crashes - 1), CRASH_BACKOFF_MAX_MS);
+      for (const k of keys) this.backoff.set(k, { crashes, until: this.options.clock.now().getTime() + wait });
       if (state.taskId) this.recordCrash(state.taskId, turnId, error as Error);
+      else if (crashes >= MAX_CRASHES_IN_A_ROW) this.giveUpOnMessage(key, ownerId);
       return true;
     } finally {
       this.stores.leases.release(key, turnId);
       if (state.taskId && key !== `task:${state.taskId}`) this.stores.leases.release(`task:${state.taskId}`, turnId);
     }
+  }
+
+  /**
+   * A new message whose turn keeps crashing before any task exists, most often because the model
+   * can't be reached. Tell the person, and let the message go rather than retry it forever.
+   */
+  private giveUpOnMessage(key: string, ownerId: string): void {
+    const item = this.stores.inbox.untaken(ownerId)[0];
+    if (item) {
+      this.stores.db.tx(() => {
+        this.stores.outbox.enqueue({ key: `unreachable:${item.id}`, ownerId, taskId: null, text: WORDS.unreachable() });
+        this.stores.inbox.consume(item.id);
+      });
+    }
+    this.backoff.delete(key);
   }
 
   private recordCrash(taskId: string, turnId: string, error: Error): void {

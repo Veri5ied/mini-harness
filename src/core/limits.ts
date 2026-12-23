@@ -18,3 +18,7 @@ export const CONTINUE_AFTER_MS = 30_000;
 export const LEASE_MS = 10 * 60_000;
 export const MAX_MEMORY_FACTS_IN_CONTEXT = 50;
 export const MAX_TOOL_RESULT_CHARS = 20_000;
+
+/** After a turn crashes, its key waits this long before it runs again, doubling each time. */
+export const CRASH_BACKOFF_MS = 2_000;
+export const CRASH_BACKOFF_MAX_MS = 60_000;

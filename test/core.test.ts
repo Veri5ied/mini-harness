@@ -121,14 +121,59 @@ describe("crashes", () => {
     t.model.triage(newTask("Dinner", [])).agent(boom, say("Here you go."));
     t.send("Find dinner");
     await t.harness.settle();
+    t.clock.advance(2_000);
+    await t.harness.settle();
     expect(t.onlyTask().state).toBe("done");
 
     const u = setup();
     u.model.triage(newTask("Dinner", [])).agent(boom, boom, boom);
     u.send("Find dinner");
-    await u.harness.settle();
+    for (let i = 0; i < 6; i++) {
+      await u.harness.settle();
+      u.clock.advance(60_000);
+    }
     expect(u.onlyTask().state).toBe("failed");
     expect(u.said()).toEqual([`Something went wrong on my side with "Dinner", so I've stopped it.`]);
+  });
+
+  it("waits longer after each crash before running the same work again", async () => {
+    const t = setup();
+    const calls: number[] = [];
+    const boom = () => {
+      calls.push(Date.parse(t.clock.now().toISOString()));
+      throw new Error("model down");
+    };
+    t.model.triage(newTask("Dinner", [])).agent(boom, boom, say("Here you go."));
+    t.send("Find dinner");
+    await t.harness.settle();
+    await t.harness.settle();
+    expect(calls).toHaveLength(1); // nothing reruns before the first wait (2s) is over
+    t.clock.advance(2_000);
+    await t.harness.settle();
+    t.clock.advance(2_000);
+    await t.harness.settle();
+    expect(calls).toHaveLength(2); // the second wait is 4s
+    t.clock.advance(2_000);
+    await t.harness.settle();
+    expect(t.onlyTask().state).toBe("done");
+  });
+
+  it("tells the person when a new message keeps failing before any task exists, and stops trying", async () => {
+    const t = setup();
+    let tries = 0;
+    const boom = () => {
+      tries++;
+      throw new Error("credit balance is too low");
+    };
+    t.model.triage(boom, boom, boom);
+    t.send("Book dinner");
+    for (let i = 0; i < 8; i++) {
+      await t.harness.settle();
+      t.clock.advance(60_000);
+    }
+    expect(tries).toBe(3);
+    expect(t.said()).toEqual(["I can't reach my model right now, so I couldn't act on that message. Please send it again in a little while."]);
+    expect(t.harness.stores.inbox.untaken(OWNER)).toEqual([]);
   });
 });
 

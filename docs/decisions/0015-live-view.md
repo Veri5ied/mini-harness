@@ -26,13 +26,16 @@ One page at `/ui`, served by the harness itself, polling one state endpoint.
   connection state. Each panel redraws only when its own data changed.
 - **Operators only on a real server.** The state holds every owner's messages, so it needs the
   operator token, like the trace endpoint. Owner tokens get 403.
-- **A demo anyone can run.** `npm run demo` runs the real harness with a scripted model that
-  takes a moment per call. It needs no key and books nothing, and the page says plainly that no
-  model is called. `npm run demo:live` sends every model call to a real model. Both have six
-  scenarios, and buttons to approve, decline and move the clock forward.
-- **A story, not a trace.** The main column says what happened in plain words: each message, each
-  model call with what it decided and what it cost, and each tool run with what it returned. It is
-  built from the spans and each task's conversation. The raw spans are one click away.
+- **Real calls only.** `npm run play` is a chat with Kid on a real model (Claude, or any model on
+  OpenRouter), against fake services. A scripted demo was tried first and dropped: people could
+  not tell it apart from the real thing, which is the opposite of what the view is for.
+- **Everything on screen.** The chat is on the left. Beside it, always open, is what the harness
+  is doing now, the turn runner, tasks, the ledger, timers and the raw trace, so someone watching
+  sees the whole system without asking for it.
+- **A story, not a trace.** Under each message the chat shows the steps Kid took in plain words:
+  each model call with what it decided, and each tool used or prepared. Opening a step shows the
+  model, time, tokens, cost, the tool's input and what it returned. It is built from the spans and
+  each task's conversation.
 
 ## Not taken
 

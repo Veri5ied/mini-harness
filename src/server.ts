@@ -18,7 +18,7 @@ export interface ServerOptions {
   logger?: boolean;
   /**
    * The visualizer at /ui. "operator": its state needs the operator token (a real deployment).
-   * "public": no token, for the local demo only, which holds no real data.
+   * "public": no token, for the local playground only, which listens on 127.0.0.1.
    */
   ui?: "operator" | "public";
 }
@@ -57,7 +57,7 @@ export function buildServer(harness: Harness, options: ServerOptions): FastifyIn
   app.addHook("onRequest", async (request, reply) => {
     if (request.url === "/healthz" || request.url.startsWith("/v1/webhooks/")) return;
     if (options.ui && (request.url === "/ui" || request.url.startsWith("/ui?"))) return;
-    if (options.ui === "public" && (request.url.startsWith("/v1/ui/") || request.url.startsWith("/v1/demo/"))) return;
+    if (options.ui === "public" && (request.url.startsWith("/v1/ui/") || request.url.startsWith("/v1/play"))) return;
     const given = request.headers.authorization ?? "";
     // Compare against every token, so the time taken says nothing about which one nearly matched.
     let owner: string | undefined;

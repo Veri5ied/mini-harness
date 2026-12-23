@@ -9,6 +9,7 @@ export const WORDS = {
   checking: () => "I'm checking whether the last step went through before I do anything else.",
   longer: () => "This is taking longer than usual. I'll carry on in a moment.",
   failed: (title: string, reason: string) => `I couldn't finish "${title}": ${reason}.`,
+  unreachable: () => "I can't reach my model right now, so I couldn't act on that message. Please send it again in a little while.",
   crashed: (title: string) => `Something went wrong on my side with "${title}", so I've stopped it.`,
   done: () => "Done.",
   triageUnclear: () => "Sorry, I didn't follow that. Could you say it another way?",

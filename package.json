@@ -11,8 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "eval": "tsx evals/run.ts",
-    "demo": "tsx src/demo.ts",
-    "demo:live": "DEMO_MODE=live tsx src/demo.ts"
+    "play": "tsx src/playground.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
