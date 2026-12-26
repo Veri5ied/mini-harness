@@ -6,6 +6,7 @@ import { ATTR } from "../trace/tracer";
 import { type ToolResult, type UseEffect, runUse, settle } from "./actions";
 import { AGENT_SYSTEM } from "./prompts";
 import type { Deps, LoopStep, LoopStop, TurnState } from "./runner";
+import { compactTask, tooLong } from "./summarize";
 
 type ToolUse = Anthropic.Beta.Messages.BetaToolUseBlock;
 type BlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
@@ -29,9 +30,13 @@ async function loop(state: TurnState, deps: Deps): Promise<LoopStop> {
   const taskId = state.taskId!;
   const tools = deps.tools.specs();
 
+  let squeezed = false;
   for (;;) {
     const spent = deps.clock.now().getTime() - state.budget.startedAt;
     if (state.budget.modelCalls >= MAX_MODEL_CALLS_PER_TURN || spent >= MAX_TURN_MS) return { kind: "budget" };
+
+    // A failed summary is not the end: the full transcript may still fit.
+    if (await compactTask(state, deps).catch(() => false)) continue;
 
     const response = await deps.tracer.span(state.turnId, `chat ${deps.model.name}`, { [ATTR.operation]: "chat", [ATTR.model]: deps.model.name, [ATTR.taskId]: taskId }, async (span) => {
       const out = await deps.model.complete({ purpose: "agent", system: AGENT_SYSTEM, messages: conversation.messages(taskId), tools });
@@ -48,7 +53,13 @@ async function loop(state: TurnState, deps: Deps): Promise<LoopStop> {
         ...(out.usage.costUsd != null ? { [ATTR.costUsd]: out.usage.costUsd } : {}),
       });
       return out;
+    }).catch(async (error: Error) => {
+      // The model said it doesn't fit: summarize once and go again (decision 0029).
+      if (squeezed || !tooLong(error) || !(await compactTask(state, deps, true))) throw error;
+      squeezed = true;
+      return undefined;
     });
+    if (!response) continue;
     state.budget.modelCalls++;
 
     // Saved exactly as returned, thinking blocks included, and sent back unchanged (decision 0008).

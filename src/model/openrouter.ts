@@ -1,4 +1,5 @@
 import type { ContentBlock, MessageParam, ToolSpec } from "../core/types";
+import { HARNESS_COMPACT_AT_TOKENS } from "../core/limits";
 import { type ModelPort, type ModelRequest, type ModelResponse, SCHEMA_RETRIES } from "./model";
 
 /**
@@ -7,8 +8,8 @@ import { type ModelPort, type ModelRequest, type ModelResponse, SCHEMA_RETRIES }
  * The harness keeps its conversation in Anthropic's block format, so this adapter translates each
  * way: tool_use blocks become tool_calls, tool_result blocks become "tool" messages, and the answer
  * comes back as text and tool_use blocks. Thinking blocks are dropped: other providers can't read
- * them. What this path does not have, next to calling Claude directly: server-side compaction,
- * server-side fallbacks, and the API's guarantee that tool inputs match their schema. Zod still
+ * them. What this path does not have, next to calling Claude directly: server-side compaction (the
+ * harness does it instead, decision 0029), server-side fallbacks, and the API's guarantee that tool inputs match their schema. Zod still
  * checks every input before a tool runs, so a bad input is refused, never run.
  */
 export const OPENROUTER_DEFAULT_MODEL = "anthropic/claude-opus-5.6";
@@ -51,16 +52,18 @@ const TRANSIENT_RETRIES = 2;
 
 export class OpenRouterModel implements ModelPort {
   readonly name: string;
+  readonly harnessCompactAt: number;
   private apiKey: string;
   private baseUrl: string;
   private fetch: typeof fetch;
   private sleep: (ms: number) => Promise<void>;
 
-  constructor(options: { model?: string; apiKey?: string; baseUrl?: string; fetch?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {}) {
+  constructor(options: { model?: string; compactAt?: number; apiKey?: string; baseUrl?: string; fetch?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {}) {
     const apiKey = options.apiKey ?? globalThis.process?.env?.OPENROUTER_API_KEY;
     if (!apiKey) throw new Error("Set OPENROUTER_API_KEY to use OpenRouter");
     this.apiKey = apiKey;
     this.name = options.model ?? OPENROUTER_DEFAULT_MODEL;
+    this.harnessCompactAt = options.compactAt ?? HARNESS_COMPACT_AT_TOKENS;
     this.baseUrl = options.baseUrl ?? "https://openrouter.ai/api/v1";
     // Called through a wrapper: on Cloudflare, fetch must not be called with another object as `this`.
     this.fetch = options.fetch ?? ((input, init) => fetch(input, init));

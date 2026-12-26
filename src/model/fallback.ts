@@ -11,10 +11,14 @@ import type { ModelPort, ModelRequest, ModelResponse } from "./model";
  */
 export class FallbackModel implements ModelPort {
   readonly name: string;
+  /** Any model in the chain may get the call, so the one that needs it soonest decides. */
+  readonly harnessCompactAt?: number;
 
   constructor(private models: ModelPort[]) {
     if (models.length === 0) throw new Error("FallbackModel needs at least one model");
     this.name = models.map((m) => m.name).join(" → ");
+    const limits = models.flatMap((m) => m.harnessCompactAt ?? []);
+    if (limits.length) this.harnessCompactAt = Math.min(...limits);
   }
 
   async complete(request: ModelRequest): Promise<ModelResponse> {

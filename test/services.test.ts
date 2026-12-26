@@ -10,8 +10,8 @@ import { newTask, setup } from "./helpers";
 describe("real services only (decision 0021)", () => {
   it("offers a domain's tools only when its service is connected", () => {
     // Reminders run on the harness's own database, so they are always there.
-    expect(packsFor({}).map((p) => p.name)).toEqual(["reminders", "lists", "calc"]);
-    expect(packsFor({ web: new FakeWeb() }).map((p) => p.name)).toEqual(["web", "reminders", "lists", "calc"]);
+    expect(packsFor({}).map((p) => p.name)).toEqual(["reminders", "lists", "calc", "chat"]);
+    expect(packsFor({ web: new FakeWeb() }).map((p) => p.name)).toEqual(["web", "reminders", "lists", "calc", "chat"]);
   });
 
   it("keeps the stand-ins out of the app: nothing under src imports them", () => {

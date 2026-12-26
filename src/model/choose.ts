@@ -24,7 +24,7 @@ export function modelFromEnv(env: Env = process.env, options: { compactAt?: numb
 }
 
 function one(provider: string, model: string | undefined, env: Env, options: { compactAt?: number }): ModelPort {
-  if (provider === "openrouter") return new OpenRouterModel({ model: model || OPENROUTER_DEFAULT_MODEL, apiKey: env.OPENROUTER_API_KEY });
+  if (provider === "openrouter") return new OpenRouterModel({ model: model || OPENROUTER_DEFAULT_MODEL, apiKey: env.OPENROUTER_API_KEY, ...options });
   if (provider === "anthropic") return new ClaudeModel({ model: model || DEFAULT_MODEL, ...options });
   throw new Error(`the provider must be "anthropic" or "openrouter", not "${provider}"`);
 }

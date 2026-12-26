@@ -12,6 +12,7 @@ import type {
 } from "../core/types";
 import { type Clock, ConflictError, addMs, newId } from "../core/util";
 import { type Db, type Row, json, parse } from "./db";
+import { ThreadStore } from "./thread";
 
 const iso = (clock: Clock) => clock.now().toISOString();
 
@@ -99,6 +100,8 @@ export class TaskStore {
 
 export type ConversationEntry =
   | { kind: "message"; message: MessageParam }
+  /** Stands in for every message before it when the model reads the task (decision 0029). */
+  | { kind: "summary"; message: MessageParam }
   | { kind: "event"; event: Record<string, unknown> };
 
 export class ConversationStore {
@@ -111,7 +114,7 @@ export class ConversationStore {
     return this.db.tx(() => {
       const row = this.db.get("SELECT COALESCE(MAX(seq), 0) AS last FROM conversation WHERE task_id = ?", taskId);
       const seq = Number(row?.last ?? 0) + 1;
-      const body = entry.kind === "message" ? entry.message : entry.event;
+      const body = entry.kind === "event" ? entry.event : entry.message;
       this.db.run(
         "INSERT INTO conversation (task_id, seq, kind, body, created_at) VALUES (?, ?, ?, ?, ?)",
         taskId,
@@ -124,8 +127,20 @@ export class ConversationStore {
     });
   }
 
-  /** The model's view: every saved message, in order, exactly as saved. */
+  /** The model's view: every saved message, in order, exactly as saved, from the last summary on. */
   messages(taskId: string): MessageParam[] {
+    return this.db
+      .all(
+        `SELECT body FROM conversation WHERE task_id = ? AND kind IN ('message', 'summary')
+           AND seq >= COALESCE((SELECT MAX(seq) FROM conversation WHERE task_id = ? AND kind = 'summary'), 0) ORDER BY seq`,
+        taskId,
+        taskId,
+      )
+      .map((row) => parse<MessageParam>(row.body));
+  }
+
+  /** Every message ever saved for the task, whatever has been summarized since. */
+  allMessages(taskId: string): MessageParam[] {
     return this.db
       .all("SELECT body FROM conversation WHERE task_id = ? AND kind = 'message' ORDER BY seq", taskId)
       .map((row) => parse<MessageParam>(row.body));
@@ -158,10 +173,19 @@ export class InboxStore {
   constructor(
     private db: Db,
     private clock: Clock,
+    private thread: ThreadStore,
   ) {}
 
   /** Adds an item once per dedupe key. A repeat delivery is ignored. */
   add(input: Omit<InboxItem, "id" | "receivedAt">): { added: boolean; id: string } {
+    return this.db.tx(() => {
+      const out = this.insert(input);
+      if (out.added && input.kind === "user_message") this.thread.add(input.ownerId, "person", out.id);
+      return out;
+    });
+  }
+
+  private insert(input: Omit<InboxItem, "id" | "receivedAt">): { added: boolean; id: string } {
     const id = newId("in");
     const { changes } = this.db.run(
       `INSERT OR IGNORE INTO inbox (id, owner_id, task_id, kind, body, dedupe_key, received_at)
@@ -412,10 +436,19 @@ export class OutboxStore {
   constructor(
     private db: Db,
     private clock: Clock,
+    private thread: ThreadStore,
   ) {}
 
   /** Queues a message to the person once per key, whatever its words. */
   enqueue(input: { key: string; ownerId: string; taskId: string | null; text: string }): boolean {
+    return this.db.tx(() => {
+      const added = this.insert(input);
+      if (added) this.thread.add(input.ownerId, "kid", input.key);
+      return added;
+    });
+  }
+
+  private insert(input: { key: string; ownerId: string; taskId: string | null; text: string }): boolean {
     const { changes } = this.db.run(
       "INSERT OR IGNORE INTO outbox (key, owner_id, task_id, text, created_at) VALUES (?, ?, ?, ?, ?)",
       input.key,
@@ -726,6 +759,7 @@ export interface Stores {
   clock: Clock;
   tasks: TaskStore;
   conversation: ConversationStore;
+  thread: ThreadStore;
   inbox: InboxStore;
   ledger: LedgerStore;
   outbox: OutboxStore;
@@ -738,14 +772,16 @@ export interface Stores {
 }
 
 export function storesOf(db: Db, clock: Clock): Stores {
+  const thread = new ThreadStore(db, clock);
   return {
     db,
     clock,
     tasks: new TaskStore(db, clock),
     conversation: new ConversationStore(db, clock),
-    inbox: new InboxStore(db, clock),
+    thread,
+    inbox: new InboxStore(db, clock, thread),
     ledger: new LedgerStore(db, clock),
-    outbox: new OutboxStore(db, clock),
+    outbox: new OutboxStore(db, clock, thread),
     timers: new TimerStore(db, clock),
     memory: new MemoryStore(db, clock),
     care: new CareStore(db, clock),

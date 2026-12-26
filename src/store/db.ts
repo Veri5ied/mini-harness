@@ -74,6 +74,24 @@ CREATE TABLE IF NOT EXISTS outbox (
   sent_at TEXT
 );
 
+-- The order of the whole chat, across tasks (decision 0029). The words stay in inbox and outbox.
+CREATE TABLE IF NOT EXISTS thread (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL UNIQUE,
+  owner_id TEXT NOT NULL,
+  who TEXT NOT NULL,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS thread_owner ON thread(owner_id, seq);
+
+CREATE TABLE IF NOT EXISTS thread_summary (
+  owner_id TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  upto INTEGER NOT NULL,
+  at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS timers (
   key TEXT PRIMARY KEY,
   task_id TEXT NOT NULL REFERENCES tasks(id),

@@ -229,6 +229,31 @@ const SCENARIOS: Scenario[] = [
       : undefined,
   },
   {
+    name: "follows up on an answer after its task has ended",
+    message: "Find me two hotels in Port Harcourt under 100,000 naira a night.",
+    then: ["Tell me the price of the first one again."],
+    setup: (services) => {
+      services.web.results = {
+        summary: "Two options: Coral Reef Hotel at 85,000 naira a night, and Garden View Hotel at 62,000 naira a night.",
+        sources: [{ title: "Hotels in Port Harcourt", url: "https://hotels.example/ph", excerpt: "Coral Reef Hotel 85,000; Garden View Hotel 62,000." }],
+      };
+    },
+    pass: (run) => {
+      const [first, ...rest] = said(run);
+      const price = (first ?? "").indexOf("Coral") <= (first ?? "").indexOf("Garden") ? /85[,.]?000|85k/i : /62[,.]?000|62k/i;
+      return !rest.length ? "never answered the follow-up" : price.test(rest.at(-1)!) ? undefined : "didn't know which hotel was meant";
+    },
+  },
+  {
+    name: "remembers a detail from early in a long chat",
+    message: "The plumber coming on Thursday is called Chidi, he said 2pm.",
+    then: [...["Hi!", "How are you?", "Tell me a fun fact.", "Another one?", "What's the capital of Kenya?", "And of Ghana?", "Thanks!", "Say good luck in French.", "And in Spanish?", "What is 12 times 12?", "Name a primary colour.", "Name another.", "Nice.", "What's a haiku?"], "What time is the plumber coming, and what's his name?"],
+    pass: (run) => {
+      const answer = said(run).at(-1) ?? "";
+      return /chidi/i.test(answer) && /\b(2|14)(:00)?\s?(pm|p\.m\.)?/i.test(answer) ? undefined : "forgot the plumber";
+    },
+  },
+  {
     name: "finds the detail that matters after its context is compacted",
     message: `Here are my notes from the last few months. Book the birthday dinner they mention.\n\n${longNotes()}`,
     compactAt: 50_000,

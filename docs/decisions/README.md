@@ -31,5 +31,7 @@ only through a new record that replaces it.
 | [0023](0023-everyday-tools.md) | Which everyday tools ship with no account, and what does code do? | Weather, currency, maps, lists, a calculator and repeating reminders; sums and dates in code |
 | [0024](0024-sharing-the-playground.md) | How is the playground shared safely? | Only behind an access code, data on disk, random chat ids; Fly.io or a Cloudflare Tunnel |
 | [0025](0025-cloudflare.md) | How does Kid run for real, free, with each person apart? | Cloudflare Workers: one Durable Object and SQLite per person, alarms as the clock, invite links |
+| [0026](0026-own-keys.md) | Who pays for model calls, and where does the key live? | Each person brings their own key, checked, sealed and kept in their own Durable Object |
 | [0027](0027-open-signup.md) | How do people join without an invite? | One tap makes a private link that is the account; sign-ups and requests capped a day |
 | [0028](0028-location-and-markdown.md) | How does Kid know where "near me" is? | Asked once on open, rounded to about 1 km, named once; replies render as safe markdown |
+| [0029](0029-the-whole-chat.md) | How does Kid keep track of a long chat? | Recent messages word for word, running notes for older ones, and a search over all of it |

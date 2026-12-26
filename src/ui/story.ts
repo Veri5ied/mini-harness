@@ -18,7 +18,7 @@ export type StoryItem =
   | {
       kind: "model";
       at: string;
-      purpose: "triage" | "agent" | "care";
+      purpose: "triage" | "agent" | "care" | "summary";
       model: string;
       running: boolean;
       ms?: number;
@@ -75,7 +75,7 @@ export function buildStory(harness: Harness, ownerId: string | undefined, turnId
   const results = new Map<string, Block>(); // tool call id -> tool_result block
   for (const taskId of taskIds) {
     const said: Block[] = [];
-    for (const m of harness.stores.conversation.messages(taskId)) {
+    for (const m of harness.stores.conversation.allMessages(taskId)) {
       if (typeof m.content === "string") continue;
       const blocks = m.content as unknown as Block[];
       if (m.role === "assistant") said.push({ blocks });
@@ -92,7 +92,7 @@ export function buildStory(harness: Harness, ownerId: string | undefined, turnId
   // end, so a task with older turns than the view reads still lines up.
   const agentCalls = new Map<string, SavedSpan[]>();
   for (const s of spans) {
-    if (s.name.startsWith("chat ") && s.name !== "chat triage" && s.status === "ok") {
+    if (s.name.startsWith("chat ") && s.name !== "chat triage" && s.name !== "chat summary" && s.status === "ok") {
       const id = String(s.attrs[ATTR.taskId]);
       agentCalls.set(id, [...(agentCalls.get(id) ?? []), s]);
     }
@@ -119,7 +119,7 @@ export function buildStory(harness: Harness, ownerId: string | undefined, turnId
     } else if (s.name.startsWith("guard ")) {
       items.push({ kind: "guard", at, guard: s.name.slice(6) });
     } else if (s.name.startsWith("chat ")) {
-      const purpose = s.name === "chat triage" ? "triage" : s.name === "chat care" ? "care" : "agent";
+      const purpose = s.name === "chat triage" ? "triage" : s.name === "chat care" ? "care" : s.name === "chat summary" ? "summary" : "agent";
       const reply = replyOf.get(s.spanId)?.blocks as Block[] | undefined;
       const root = spans.find((r) => r.name.startsWith("invoke_agent") && (r.spanId === s.parentId || spans.some((p) => p.spanId === s.parentId && p.parentId === r.spanId)));
       const decision = s.attrs[ATTR.triageDecision];

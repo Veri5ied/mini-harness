@@ -12,6 +12,10 @@ export class ModelSlot implements ModelPort {
     return this.current?.name ?? "no model yet";
   }
 
+  get harnessCompactAt(): number | undefined {
+    return this.current?.harnessCompactAt;
+  }
+
   get ready(): boolean {
     return this.current != null;
   }

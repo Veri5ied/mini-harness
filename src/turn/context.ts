@@ -5,6 +5,7 @@ import { MAX_MEMORY_FACTS_IN_CONTEXT } from "../core/limits";
 import type { InboxItem, Task } from "../core/types";
 import { targetsOf } from "../tools/tool";
 import type { Deps, LoopStep, TurnState } from "./runner";
+import { earlierChat } from "./threadView";
 import { NOTES } from "./words";
 
 /**
@@ -31,12 +32,16 @@ export const context: LoopStep = {
     closeInterrupted(task, deps);
     let resume = task.state === "active";
     let gaveUp: string | undefined;
-    for (const item of stores.inbox.forTask(task.id)) {
+    const arrived = stores.inbox.forTask(task.id);
+    for (const item of arrived) {
       const effect = stores.db.tx(() => take(item, stores.tasks.get(task!.id)!, state, deps));
       resume ||= effect.resume;
       gaveUp ??= effect.gaveUp;
     }
     task = stores.tasks.get(task.id)!;
+
+    const heard = arrived.filter((i) => i.kind === "user_message");
+    if (heard.length) catchUp(task, deps, Math.max(...heard.map((i) => stores.thread.seqOf(i.id))));
 
     if (gaveUp) {
       state.stop = { kind: "failed", reason: gaveUp };
@@ -49,6 +54,20 @@ export const context: LoopStep = {
     return { kind: "next", to: "agent_loop" };
   },
 };
+
+/**
+ * What was said in the chat since this task last looked, outside it: the message may lean on it
+ * (decision 0029). A new task gets the earlier chat from triage.
+ */
+function catchUp(task: Task, deps: Deps, now: number): void {
+  const { stores } = deps;
+  const since = Number(stores.conversation.events(task.id).filter((e) => e.type === "thread_seen").at(-1)?.upto ?? 0);
+  const chat = earlierChat(stores.thread, task.ownerId, deps.timeZoneOf(task.ownerId), { since, notTask: task.id });
+  stores.db.tx(() => {
+    if (chat) stores.conversation.append(task.id, { kind: "message", message: { role: "user", content: NOTES.meanwhile(chat.text) } });
+    stores.conversation.append(task.id, { kind: "event", event: { type: "thread_seen", upto: Math.max(now, chat?.upto ?? 0) } });
+  });
+}
 
 function take(item: InboxItem, task: Task, state: TurnState, deps: Deps): { resume: boolean; gaveUp?: string } {
   const { stores, clock } = deps;
@@ -123,7 +142,7 @@ function closeInterrupted(task: Task, deps: Deps): void {
 }
 
 /** Everything that varies goes here, at the end, never in the system prompt (decision 0008). */
-function turnNote(task: Task, deps: Deps): string {
+export function turnNote(task: Task, deps: Deps): string {
   const memory = deps.stores.memory.current(task.ownerId, MAX_MEMORY_FACTS_IN_CONTEXT);
   const { targets: _targets, ...facts } = task.facts;
   // Pages are many and already in the tool results; the note lists people and places to act on.

@@ -29,9 +29,11 @@ const resultOf = (use: { id: string }, content: string, isError = false): ToolRe
 
 function contextFor(task: Task, deps: Deps, idempotencyKey: string): ToolContext {
   const said = deps.stores.conversation
-    .messages(task.id)
+    .allMessages(task.id)
     .flatMap((m) => (m.role === "user" && typeof m.content === "string" && !m.content.startsWith("[harness]") ? [m.content] : []));
-  return { task, clock: deps.clock, services: deps.services, memory: deps.stores.memory, idempotencyKey, timeZone: deps.timeZoneOf(task.ownerId), said };
+  // A link they sent earlier in the chat is still a link they gave (decisions 0022, 0029).
+  const earlier = deps.stores.thread.fromPerson(task.ownerId, 100);
+  return { task, clock: deps.clock, services: deps.services, memory: deps.stores.memory, idempotencyKey, timeZone: deps.timeZoneOf(task.ownerId), said: [...earlier, ...said] };
 }
 
 /** Facts and targets from a tool go on the task; targets merge by id. */

@@ -9,8 +9,9 @@ type Step = (request: ModelRequest) => ModelResponse;
  */
 export class ScriptedModel implements ModelPort {
   readonly name = "scripted";
+  harnessCompactAt?: number;
   readonly requests: ModelRequest[] = [];
-  private queues: Record<ModelRequest["purpose"], Step[]> = { triage: [], agent: [], care: [] };
+  private queues: Record<ModelRequest["purpose"], Step[]> = { triage: [], agent: [], care: [], summary: [] };
 
   triage(...steps: (Step | ModelResponse)[]): this {
     this.queues.triage.push(...steps.map(asStep));
@@ -24,6 +25,11 @@ export class ScriptedModel implements ModelPort {
 
   care(...steps: (Step | ModelResponse)[]): this {
     this.queues.care.push(...steps.map(asStep));
+    return this;
+  }
+
+  summary(...steps: (Step | ModelResponse)[]): this {
+    this.queues.summary.push(...steps.map(asStep));
     return this;
   }
 

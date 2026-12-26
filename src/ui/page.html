@@ -280,7 +280,8 @@
   }
 
   function modelStep(it, key) {
-    if (it.running) return running(it.purpose === "triage" ? "Reading your message…" : "Thinking…", it.at);
+    if (it.running) return running(it.purpose === "triage" ? "Reading your message…" : it.purpose === "summary" ? "Writing notes on the older chat…" : "Thinking…", it.at);
+    if (it.purpose === "summary") return step(key, "search", [it.error ? "Couldn't shorten the older chat; will try again" : "Shortened the older chat into notes"], [el("span", { class: "note", text: secs(it.ms) })], usage(it));
     if (it.purpose === "care" && !it.error) return step(key, "shield", ["Answered with care: no tools, nothing saved"], [el("span", { class: "note", text: secs(it.ms) })], usage(it));
     if (it.error) return step(key, "alert", [el("span", { class: "bad", text: "The model call failed" + (it.repeat ? " " + it.repeat + " times" : "") })], [el("span", { class: "note", text: it.error.slice(0, 60) + (it.error.length > 60 ? "…" : "") })], [el("pre", { text: it.error })].concat(usage(it)));
     if (it.triage) {

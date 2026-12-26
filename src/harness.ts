@@ -1,5 +1,5 @@
 import type { Here } from "./core/place";
-import { CRASH_BACKOFF_MAX_MS, CRASH_BACKOFF_MS, LEASE_MS } from "./core/limits";
+import { CRASH_BACKOFF_MAX_MS, CRASH_BACKOFF_MS, LEASE_MS, SUMMARY_RETRY_MS } from "./core/limits";
 import type { Clock } from "./core/util";
 import { newId } from "./core/util";
 import type { ModelPort } from "./model/model";
@@ -11,6 +11,7 @@ import { agentLoop } from "./turn/agentLoop";
 import { context } from "./turn/context";
 import { exit } from "./turn/exit";
 import { type Deps, type LoopStep, type StepName, type TurnState, runTurn } from "./turn/runner";
+import { summarizeThread } from "./turn/summarize";
 import { triageStep } from "./turn/triage";
 import { nextTime } from "./domains/reminders";
 import { WORDS } from "./turn/words";
@@ -56,7 +57,7 @@ export class Harness {
     // Built-in services run on the harness's own database, so they are always connected (decision 0022).
     // They join the caller's own object rather than a copy: a service the host connects later, such
     // as web search once a key is picked, must reach the tools.
-    const services = Object.assign(options.services, { reminders: this.stores.reminders, lists: this.stores.lists });
+    const services = Object.assign(options.services, { reminders: this.stores.reminders, lists: this.stores.lists, chat: this.stores.thread });
     this.deps = {
       stores: this.stores,
       model: options.model,
@@ -121,8 +122,16 @@ export class Harness {
       this.fireTimers();
       this.sendReminders();
       let turns = 0;
-      for (const key of this.workKeys()) if (await this.runKey(key)) turns++;
+      const heard = new Set<string>();
+      for (const key of this.workKeys()) {
+        if (!(await this.runKey(key))) continue;
+        turns++;
+        const id = key.slice(key.indexOf(":") + 1);
+        const ownerId = key.startsWith("owner:") ? id : this.stores.tasks.get(id)?.ownerId;
+        if (ownerId) heard.add(ownerId);
+      }
       await this.deliver();
+      await this.summarizeThreads(heard);
       return { turns };
     } finally {
       this.ticking = false;
@@ -133,6 +142,28 @@ export class Harness {
   async settle(maxTicks = 20): Promise<void> {
     for (let i = 0; i < maxTicks; i++) if ((await this.tick()).turns === 0) return;
     throw new Error(`still busy after ${maxTicks} ticks`);
+  }
+
+  /** Owners whose last summary failed, and when to try again. */
+  private summaryRetry = new Map<string, number>();
+
+  /**
+   * Keeps long chats short for the model (decision 0029). It runs once replies are out and nobody
+   * is waiting; a failure only means more is read word for word, or searched, next time.
+   */
+  private async summarizeThreads(owners: Set<string>): Promise<void> {
+    const now = this.options.clock.now().getTime();
+    for (const ownerId of owners) {
+      if (this.stores.inbox.pendingKeys().length) return;
+      if ((this.summaryRetry.get(ownerId) ?? 0) > now) continue;
+      try {
+        await summarizeThread(ownerId, newId("turn"), this.deps);
+        this.summaryRetry.delete(ownerId);
+      } catch (error) {
+        this.summaryRetry.set(ownerId, now + SUMMARY_RETRY_MS);
+        this.options.log?.({ summary: ownerId, error: (error as Error).message });
+      }
+    }
   }
 
   /** Each due reminder goes out once, in the harness's own words, with no model call. */

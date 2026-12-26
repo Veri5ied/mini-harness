@@ -12,6 +12,22 @@ export const EXTERNAL_REPLY_GIVE_UP_MS = 24 * 60 * 60_000;
 export const PERSON_GIVE_UP_MS = 3 * 24 * 60 * 60_000;
 /** Agent requests compact their history once input reaches this many tokens (the API minimum is 50,000). */
 export const COMPACT_AT_TOKENS = 150_000;
+/** For a model whose API can't compact: the harness summarizes a task at about this many tokens (decision 0029). */
+export const HARNESS_COMPACT_AT_TOKENS = 60_000;
+/** When a request didn't fit the model at all, the transcript it summarizes is cut to this. */
+export const COMPACT_FALLBACK_CHARS = 60_000;
+
+/** The earlier chat a model sees word for word: at most this many messages, and this much text. */
+export const THREAD_MESSAGES = 24;
+export const THREAD_CHARS = 10_000;
+export const THREAD_MESSAGE_CHARS = 1_200;
+/** Past that, older messages are folded into the running notes, and about this much stays word for word. */
+export const THREAD_KEEP_MESSAGES = 10;
+export const THREAD_KEEP_CHARS = 4_000;
+export const THREAD_BATCH_CHARS = 24_000;
+export const SUMMARY_MAX_CHARS = 3_000;
+/** After a failed summary, wait this long before trying again. */
+export const SUMMARY_RETRY_MS = 10 * 60_000;
 export const RECONCILE_AFTER_MS = 60_000;
 export const CONTINUE_AFTER_MS = 30_000;
 

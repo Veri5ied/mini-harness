@@ -40,6 +40,7 @@ message / reply / approval / timer
 | Kid opens only links it was given, never private addresses | URLs from the person, a search or a page; addresses checked as the socket connects | 0022 |
 | A reminder arrives once, at the person's local time | code converts local time, the harness sends it with no model call | 0022 |
 | Memory holds only what the person said, and never a secret | facts from triage only; code refuses secrets and instructions; the person can list, correct and forget | 0009, 0020 |
+| Kid follows the chat after a task ends, without secrets, crises or forgotten things | recent messages, running notes and `chat_search`; code leaves the rest out | 0029 |
 
 ## Run it
 

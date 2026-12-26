@@ -3,7 +3,7 @@ import { COMPACT_AT_TOKENS } from "../core/limits";
 import type { ContentBlock, MessageParam, ToolSpec } from "../core/types";
 
 export interface ModelRequest {
-  purpose: "triage" | "agent" | "care";
+  purpose: "triage" | "agent" | "care" | "summary";
   system: string;
   messages: MessageParam[];
   tools?: ToolSpec[];
@@ -24,6 +24,8 @@ export interface ModelResponse {
 /** The only door to a model. Tests pass a scripted one; production passes Claude. */
 export interface ModelPort {
   readonly name: string;
+  /** Set when the API can't compact by itself: the harness summarizes a task at this many tokens. */
+  readonly harnessCompactAt?: number;
   complete(request: ModelRequest): Promise<ModelResponse>;
 }
 

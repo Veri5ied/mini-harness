@@ -26,7 +26,7 @@ export interface ToolContext {
   idempotencyKey: string;
   /** The person's IANA time zone, e.g. "Africa/Lagos". */
   timeZone: string;
-  /** What the person themselves wrote in this task, oldest first: never tool results or outside replies. */
+  /** What the person themselves wrote, earlier in the chat and in this task, oldest first: never tool results or outside replies. */
   said: string[];
 }
 
